@@ -1,6 +1,8 @@
 # BarGain
-## Live Link
-[tongsalex.com/bargain](http://tongsalex.com/bargain)
+## Live Demo
+**https://bargain.onrender.com/**
+
+Click the **or try a demo account** button to sign in as the demo user, browse the map and post or edit listings. It runs on Render's free plan, so the first load after a quiet spell takes about half a minute while the server wakes up.
 
 ## Introduction
 ![alt text](wireframes/bargain.png)
@@ -20,32 +22,23 @@ My very first full-stack application. Buy and sell items from thousands of users
 Started by learning and experimenting with Google Maps API manipulation. Then, I implemented the users signup/login forms courtesy of [Bobby King](https://github.com/gittheking) at General Assembly.
 
 ### Technologies Used
-"eslint": "^3.8.1"  
-"bcryptjs": "^2.3.0"  
-"body-parser": "^1.15.2"  
-"cookie-parser": "^1.4.3"  
-"crypto": "0.0.3"  
-"dotenv": "^2.0.0"  
-"ejs": "^2.5.2"  
-"express": "^4.14.0"  
-"express-session": "^1.14.1"  
-"method-override": "^2.3.6"  
-"mongodb": "^2.2.11"  
-"morgan": "^1.7.0"  
-"node-fetch": "^1.6.3"  
-"path": "^0.12.7"
+This is version 2. The 2016 original used EJS templates, jQuery and the Google Maps API; [REVAMP.md](./REVAMP.md) covers the rebuild.
 
-HTML  
-CSS  
-Javascript/Jquery  
-Google Maps API  
+- Node.js and Express 4, serving a JSON REST API under `/api`
+- MongoDB 6 (native driver), with an in-memory fallback so the demo still works when no database is reachable
+- express-session and bcryptjs for login
+- Vanilla HTML, CSS and JavaScript single-page front end
+- Leaflet with OpenStreetMap tiles (no API key needed)
+- Hosted on Render
 
-### Installation Instructions
+### Run it locally
 ```bash
 npm install
+npm start
 ```
+Then open http://localhost:3000. Set `MONGODB_URI` (and optionally `DB_NAME`) to use a real MongoDB; without it the app uses the in-memory store with the demo listings. Outside local testing, also set `SESSION_SECRET` to a long random string.
 
-### Unsolved Problems/Future Work
+### Unsolved Problems/Future Work (from the 2016 version)
 Finish CSS styling.
 Adjust users' ability to see favorites on their account page.
 Add abilities to upload pictures of items.
