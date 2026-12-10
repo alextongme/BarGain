@@ -6,6 +6,8 @@
 
 Click the **or try a demo account** button to sign in as the demo user, browse the map and post or edit listings. It runs on Render's free plan, so the first load after a quiet spell takes about half a minute while the server wakes up.
 
+The listings are sample data: seven made-up sellers around New York, with photos from [Unsplash](https://unsplash.com).
+
 ![BarGain's browse page: a map with a marker for each listing, above the listing cards](./docs/screenshot.jpg)
 
 ## Introduction
