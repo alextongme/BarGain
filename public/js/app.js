@@ -65,9 +65,24 @@ function hasCoords(l) {
   return l.latitude != null && l.longitude != null && l.latitude !== '' && l.longitude !== '';
 }
 
+// Leaflet 1.9 gives markers role="button" and a tab stop, but Enter never
+// reaches their click handler. Enter and Space press the pill here.
+function pressable(marker) {
+  return marker.on('add', function() {
+    var el = marker.getElement();
+    if (!el || el.dataset.pressable) return;
+    el.dataset.pressable = 'true';
+    el.addEventListener('keydown', function(e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      marker.fire('click');
+    });
+  });
+}
+
 // A zero-size icon at the point; the pill inside is centred on it with CSS.
 function priceMarker(l) {
-  return L.marker([+l.latitude, +l.longitude], {
+  return pressable(L.marker([+l.latitude, +l.longitude], {
     icon: L.divIcon({
       className: 'price-marker',
       html: '<span class="price-pill">' + escapeHtml(formatPrice(l.price)) + '</span>',
@@ -75,7 +90,31 @@ function priceMarker(l) {
     }),
     title: l.title,
     riseOnHover: true,
-  });
+  }));
+}
+
+// Two pills whose centres are closer than this (screen pixels) would overlap,
+// so they merge. From GROUP_MAX_ZOOM in, nothing merges: a merged pill's click
+// zooms in at most that far, and pills at the very same spot never come apart.
+var PILL_W = 70;
+var PILL_H = 30;
+var GROUP_MAX_ZOOM = 16;
+
+// Several listings too close to tell apart at this zoom: one pill with the
+// lowest price and how many more there are. It sits on the first listing's
+// spot, the one the others were measured from, so it clears every other pill.
+function groupMarker(group, latlng) {
+  var cheapest = group.reduce(function(a, b) { return Number(b.price) < Number(a.price) ? b : a; });
+  return pressable(L.marker(latlng, {
+    icon: L.divIcon({
+      className: 'price-marker',
+      html: '<span class="price-pill">' + escapeHtml(formatPrice(cheapest.price)) +
+        ' <span class="price-pill-more">+' + (group.length - 1) + '</span></span>',
+      iconSize: [0, 0],
+    }),
+    title: group.length + ' listings here, from ' + formatPrice(cheapest.price) + '. Zoom in',
+    riseOnHover: true,
+  }));
 }
 
 function fitToMarkers(map, markers) {
@@ -185,7 +224,7 @@ function navbar(active) {
   var u = state.user;
   return '<nav class="nav">' +
     '<a href="#/" class="nav-logo">BarGain</a>' +
-    '<button class="nav-toggle" aria-label="Menu" onclick="document.querySelector(\'.nav\').classList.toggle(\'open\')">' +
+    '<button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false" onclick="this.setAttribute(\'aria-expanded\', String(this.closest(\'.nav\').classList.toggle(\'open\')))">' +
       '<span></span><span></span><span></span>' +
     '</button>' +
     '<ul class="nav-links">' +
@@ -195,8 +234,10 @@ function navbar(active) {
       (u ? '<li><a href="#/profile"' + (active === 'profile' ? ' class="active"' : '') + '>Account</a></li>'
          : '<li><a href="#/login">Login</a></li>') +
     '</ul>' +
-    '<form class="nav-search" onsubmit="event.preventDefault();location.hash=\'/search?q=\'+encodeURIComponent(this.q.value)">' +
-      '<input class="nav-search-input" name="q" type="text" placeholder="Search listings...">' +
+    '<form class="nav-search" role="search" onsubmit="event.preventDefault();location.hash=\'/search?q=\'+encodeURIComponent(this.q.value)">' +
+      '<label class="visually-hidden" for="navSearch">Search listings</label>' +
+      '<svg class="nav-search-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
+      '<input class="nav-search-input" id="navSearch" name="q" type="text" placeholder="Search listings...">' +
     '</form>' +
   '</nav>';
 }
@@ -262,6 +303,16 @@ function skeletonProfile() {
       '<span class="skeleton skeleton-row"></span>' +
       '<span class="skeleton skeleton-row"></span>' +
     '</div>';
+}
+
+// The "$" sits inside the field, so the label drops it; screen readers still hear "in dollars".
+var PRICE_LABEL = 'Price<span class="visually-hidden"> in dollars</span>';
+
+function priceInput(id, attrs) {
+  return '<div class="input-prefix">' +
+    '<span class="input-prefix-sign" aria-hidden="true">$</span>' +
+    '<input class="form-input" id="' + id + '" name="price" type="number" min="0" step="0.01" ' + attrs + ' required>' +
+  '</div>';
 }
 
 function categoryOptions(selected) {
@@ -380,12 +431,12 @@ function loginPage() {
         '<div class="auth-error" id="authError"></div>' +
         '<form id="loginForm">' +
           '<div class="form-group">' +
-            '<label class="form-label">Username</label>' +
-            '<input class="form-input" name="username" type="text" placeholder="Enter your username" required>' +
+            '<label class="form-label" for="loginUsername">Username</label>' +
+            '<input class="form-input" id="loginUsername" name="username" type="text" placeholder="Enter your username" required>' +
           '</div>' +
           '<div class="form-group">' +
-            '<label class="form-label">Password</label>' +
-            '<input class="form-input" name="password" type="password" placeholder="Enter your password" required>' +
+            '<label class="form-label" for="loginPassword">Password</label>' +
+            '<input class="form-input" id="loginPassword" name="password" type="password" placeholder="Enter your password" required>' +
           '</div>' +
           '<button class="btn btn-coral" type="submit" style="width:100%">Log In</button>' +
         '</form>' +
@@ -427,16 +478,16 @@ function signupPage() {
         '<p class="subtitle">Join BarGain and start buying & selling for free</p>' +
         '<div class="auth-error" id="authError"></div>' +
         '<form id="signupForm">' +
-          '<div class="form-group"><label class="form-label">Full Name</label>' +
-            '<input class="form-input" name="fullname" type="text" placeholder="Your full name" required></div>' +
-          '<div class="form-group"><label class="form-label">Username</label>' +
-            '<input class="form-input" name="username" type="text" placeholder="Choose a username" required></div>' +
-          '<div class="form-group"><label class="form-label">Email</label>' +
-            '<input class="form-input" name="email" type="email" placeholder="your@email.com" required></div>' +
-          '<div class="form-group"><label class="form-label">Phone</label>' +
-            '<input class="form-input" name="tel" type="tel" placeholder="Your phone number"></div>' +
-          '<div class="form-group"><label class="form-label">Password</label>' +
-            '<input class="form-input" name="password" type="password" placeholder="Create a password" required></div>' +
+          '<div class="form-group"><label class="form-label" for="signupFullname">Full Name</label>' +
+            '<input class="form-input" id="signupFullname" name="fullname" type="text" placeholder="Your full name" required></div>' +
+          '<div class="form-group"><label class="form-label" for="signupUsername">Username</label>' +
+            '<input class="form-input" id="signupUsername" name="username" type="text" placeholder="Choose a username" required></div>' +
+          '<div class="form-group"><label class="form-label" for="signupEmail">Email</label>' +
+            '<input class="form-input" id="signupEmail" name="email" type="email" placeholder="your@email.com" required></div>' +
+          '<div class="form-group"><label class="form-label" for="signupTel">Phone</label>' +
+            '<input class="form-input" id="signupTel" name="tel" type="tel" placeholder="Your phone number"></div>' +
+          '<div class="form-group"><label class="form-label" for="signupPassword">Password</label>' +
+            '<input class="form-input" id="signupPassword" name="password" type="password" placeholder="Create a password" required></div>' +
           '<button class="btn btn-coral" type="submit" style="width:100%">Create Account</button>' +
         '</form>' +
         '<p class="auth-footer">Already have an account? <a href="#/login">Log in</a></p>' +
@@ -494,17 +545,84 @@ function resultsPage(opts) {
       grid.removeAttribute('aria-busy');
 
       // Map: one price pill per listing, fitted to wherever the listings are.
+      // Pills that would land on top of each other merge into one ("$85 +3"),
+      // worked out again on every zoom; clicking a merged pill zooms in on it.
       var map = baseMap('map', { scrollWheelZoom: true });
       var markers = {};
+      var byId = {};
+      var shown = {};   // listings the category filter lets through
+      var groupOf = {}; // listing id -> the merged pill it is inside, if any
+      var activeId = null; // the listing whose pill was clicked, kept coral through regroups
+      var groups = L.layerGroup().addTo(map);
       listings.forEach(function(l) {
         if (!hasCoords(l)) return;
-        markers[l._id] = priceMarker(l).addTo(map).on('click', function() { markCard(l._id); });
+        byId[l._id] = l;
+        shown[l._id] = true;
+        markers[l._id] = priceMarker(l).on('click', function() { markCard(l._id); });
       });
-      var visibleMarkers = function() {
-        return Object.keys(markers).map(function(id) { return markers[id]; })
-          .filter(function(m) { return map.hasLayer(m); });
+      var shownIds = function() {
+        return Object.keys(markers).filter(function(id) { return shown[id]; });
       };
-      fitToMarkers(map, visibleMarkers());
+      var shownMarkers = function() {
+        return shownIds().map(function(id) { return markers[id]; });
+      };
+
+      function regroup() {
+        // A merged pill opened from the keyboard is about to be removed: hand focus to the map.
+        var hadFocus = map.getContainer().contains(document.activeElement);
+        groups.clearLayers();
+        groupOf = {};
+        Object.keys(markers).forEach(function(id) { if (!shown[id]) map.removeLayer(markers[id]); });
+        var ids = shownIds();
+        var points = {};
+        ids.forEach(function(id) { points[id] = map.latLngToLayerPoint(markers[id].getLatLng()); });
+        var merge = map.getZoom() < GROUP_MAX_ZOOM;
+        var taken = {};
+        ids.forEach(function(id) {
+          if (taken[id]) return;
+          taken[id] = true;
+          var members = [id];
+          if (merge) {
+            ids.forEach(function(other) {
+              if (taken[other]) return;
+              var dx = Math.abs(points[id].x - points[other].x);
+              var dy = Math.abs(points[id].y - points[other].y);
+              if (dx < PILL_W && dy < PILL_H) { taken[other] = true; members.push(other); }
+            });
+          }
+          if (members.length === 1) { markers[id].addTo(map); return; }
+
+          var group = groupMarker(members.map(function(m) { return byId[m]; }), markers[id].getLatLng())
+            .on('click', function() { openGroup(members); });
+          groups.addLayer(group);
+          members.forEach(function(m) { map.removeLayer(markers[m]); groupOf[m] = group; });
+        });
+        var active = activeId && pillFor(activeId);
+        if (active) active.classList.add('is-active');
+        if (hadFocus && !map.getContainer().contains(document.activeElement)) map.getContainer().focus();
+      }
+
+      // Zoom in on a merged pill: as far as it takes for its pills to come apart,
+      // but never so far that some of them leave the map. A group spread wide
+      // comes apart in two or three clicks, like clusters on any map.
+      function openGroup(members) {
+        var latlngs = members.map(function(m) { return markers[m].getLatLng(); });
+        var zoom = map.getZoom() + 1;
+        for (; zoom < GROUP_MAX_ZOOM; zoom++) {
+          var pts = latlngs.map(function(ll) { return map.project(ll, zoom); });
+          var close = pts.some(function(a, i) {
+            return pts.slice(i + 1).some(function(b) {
+              return Math.abs(a.x - b.x) < PILL_W && Math.abs(a.y - b.y) < PILL_H;
+            });
+          });
+          if (!close) break;
+        }
+        map.fitBounds(L.latLngBounds(latlngs), { padding: [60, 60], maxZoom: zoom });
+      }
+
+      fitToMarkers(map, shownMarkers());
+      regroup();
+      map.on('zoomend', regroup);
 
       // Location never blocks the first paint. When it does arrive, show it,
       // and centre on it if there is nothing else to look at.
@@ -513,16 +631,18 @@ function resultsPage(opts) {
         L.circleMarker([loc.lat, loc.lng], {
           radius: 6, weight: 2, color: '#FFFFFF', fillColor: '#2D2A26', fillOpacity: 1, interactive: false,
         }).addTo(map);
-        if (!visibleMarkers().length) map.setView([loc.lat, loc.lng], 12);
+        if (!shownIds().length) map.setView([loc.lat, loc.lng], 12);
       });
 
-      function pillFor(id) { var m = markers[id]; return m && m.getElement(); }
+      // A listing's pill is its own, or the merged pill it is inside.
+      function pillMarker(id) { return groupOf[id] || markers[id]; }
+      function pillFor(id) { var m = pillMarker(id); return m && m.getElement(); }
 
       function setHover(id, on) {
         var el = pillFor(id);
         if (!el) return;
         el.classList.toggle('is-hover', on);
-        markers[id].setZIndexOffset(on ? 1000 : 0);
+        pillMarker(id).setZIndexOffset(on ? 1000 : 0);
       }
 
       function markCard(id) {
@@ -531,7 +651,9 @@ function resultsPage(opts) {
         var card = grid.querySelector('[data-id="' + id + '"]');
         if (!card) return;
         card.classList.add('is-marked');
-        pillFor(id).classList.add('is-active');
+        activeId = id;
+        var pill = pillFor(id);
+        if (pill) pill.classList.add('is-active');
         card.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
         card.focus({ preventScroll: true });
       }
@@ -568,11 +690,11 @@ function resultsPage(opts) {
           var card = grid.querySelector('[data-id="' + l._id + '"]');
           if (card) card.hidden = !show;
           if (show) count++;
-          var m = markers[l._id];
-          if (m) { if (show) m.addTo(map); else map.removeLayer(m); }
+          if (markers[l._id]) shown[l._id] = show;
         });
         title.textContent = opts.title(count, cat ? categoryLabel(cat) : '');
-        fitToMarkers(map, visibleMarkers());
+        fitToMarkers(map, shownMarkers());
+        regroup();
       });
     }
   );
@@ -706,18 +828,18 @@ var sellPage = requireAuth(function() {
         '<p id="locInfo" class="form-location" role="status">' + PIN_ICON + '<span><strong>Finding your location…</strong></span></p>' +
         '<form id="sellForm">' +
           '<input type="hidden" name="latitude" id="lat"><input type="hidden" name="longitude" id="lng">' +
-          '<div class="form-group"><label class="form-label">Title</label>' +
-            '<input class="form-input" name="title" type="text" placeholder="What are you selling?" required></div>' +
+          '<div class="form-group"><label class="form-label" for="sellTitle">Title</label>' +
+            '<input class="form-input" id="sellTitle" name="title" type="text" placeholder="What are you selling?" required></div>' +
           '<div class="form-row">' +
-            '<div class="form-group"><label class="form-label">Price ($)</label>' +
-              '<input class="form-input" name="price" type="number" min="0" step="0.01" placeholder="0.00" required></div>' +
-            '<div class="form-group"><label class="form-label">Quantity</label>' +
-              '<input class="form-input" name="quantity" type="number" min="1" value="1" required></div>' +
+            '<div class="form-group"><label class="form-label" for="sellPrice">' + PRICE_LABEL + '</label>' +
+              priceInput('sellPrice', 'placeholder="0.00"') + '</div>' +
+            '<div class="form-group"><label class="form-label" for="sellQuantity">Quantity</label>' +
+              '<input class="form-input" id="sellQuantity" name="quantity" type="number" min="1" value="1" required></div>' +
           '</div>' +
-          '<div class="form-group"><label class="form-label">Description</label>' +
-            '<textarea class="form-textarea" name="description" placeholder="Describe your item in detail..." required></textarea></div>' +
-          '<div class="form-group"><label class="form-label">Category</label>' +
-            '<select class="form-select" name="category" required>' + categoryOptions() + '</select></div>' +
+          '<div class="form-group"><label class="form-label" for="sellDescription">Description</label>' +
+            '<textarea class="form-textarea" id="sellDescription" name="description" placeholder="Describe your item in detail..." required></textarea></div>' +
+          '<div class="form-group"><label class="form-label" for="sellCategory">Category</label>' +
+            '<select class="form-select" id="sellCategory" name="category" required>' + categoryOptions() + '</select></div>' +
           '<div class="form-group">' +
             '<span class="form-label-text">Photos (up to 5)</span>' +
             '<input class="dropzone-input" type="file" id="images" name="images" accept="image/*" multiple aria-describedby="dropzoneHint">' +
@@ -825,18 +947,18 @@ var editPage = requireAuth(function(params) {
         $('#editContent').innerHTML =
           '<h1>Edit Listing</h1><p class="subtitle">Update your listing details</p>' +
           '<form id="editForm">' +
-            '<div class="form-group"><label class="form-label">Title</label>' +
-              '<input class="form-input" name="title" type="text" value="' + escapeHtml(l.title) + '" required></div>' +
+            '<div class="form-group"><label class="form-label" for="editTitle">Title</label>' +
+              '<input class="form-input" id="editTitle" name="title" type="text" value="' + escapeHtml(l.title) + '" required></div>' +
             '<div class="form-row">' +
-              '<div class="form-group"><label class="form-label">Price ($)</label>' +
-                '<input class="form-input" name="price" type="number" min="0" step="0.01" value="' + l.price + '" required></div>' +
-              '<div class="form-group"><label class="form-label">Quantity</label>' +
-                '<input class="form-input" name="quantity" type="number" min="1" value="' + (l.quantity || 1) + '" required></div>' +
+              '<div class="form-group"><label class="form-label" for="editPrice">' + PRICE_LABEL + '</label>' +
+                priceInput('editPrice', 'value="' + escapeHtml(String(l.price)) + '"') + '</div>' +
+              '<div class="form-group"><label class="form-label" for="editQuantity">Quantity</label>' +
+                '<input class="form-input" id="editQuantity" name="quantity" type="number" min="1" value="' + (l.quantity || 1) + '" required></div>' +
             '</div>' +
-            '<div class="form-group"><label class="form-label">Description</label>' +
-              '<textarea class="form-textarea" name="description" required>' + escapeHtml(l.description) + '</textarea></div>' +
-            '<div class="form-group"><label class="form-label">Category</label>' +
-              '<select class="form-select" name="category" required>' + categoryOptions(l.category) + '</select></div>' +
+            '<div class="form-group"><label class="form-label" for="editDescription">Description</label>' +
+              '<textarea class="form-textarea" id="editDescription" name="description" required>' + escapeHtml(l.description) + '</textarea></div>' +
+            '<div class="form-group"><label class="form-label" for="editCategory">Category</label>' +
+              '<select class="form-select" id="editCategory" name="category" required>' + categoryOptions(l.category) + '</select></div>' +
             '<div class="form-actions">' +
               '<button class="btn btn-coral" type="submit" style="flex:1">Update Listing</button>' +
               '<a href="#/profile" class="btn btn-outline">Cancel</a>' +

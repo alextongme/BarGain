@@ -51,7 +51,7 @@ Sand background, charcoal text, one coral accent. The photos and the prices carr
 
 ### Key patterns
 - **Split map (browse and search).** At 1024px and wider the results sit in a list column with a sticky map on the right (40%); below that the map stacks above the list. A count heading and category chips sit over the grid.
-- **Price pills.** Map markers are `L.divIcon`s with a 0×0 icon and a pill centred on the point by CSS. Hovering or focusing a card lights its pill coral; clicking a pill marks and scrolls to its card.
+- **Price pills.** Map markers are `L.divIcon`s with a 0×0 icon and a pill centred on the point by CSS. Hovering or focusing a card lights its pill coral; clicking a pill marks and scrolls to its card. Pills that would overlap merge into one ("$85 +3", the lowest price and how many more), worked out again on every zoom; clicking a merged pill zooms in until its pills come apart, without letting any leave the map. Below zoom 16 only; Enter and Space press a pill, since Leaflet 1.9's own Enter handling never reaches the click.
 - **Muted map tiles.** OpenStreetMap tiles with `filter: grayscale(1) contrast(0.68) brightness(1.14)` (`.map-tiles`), so the pills carry the colour. CARTO's Positron tiles were the plan, but CARTO now returns "API key required" tiles without a key.
 - **Listing page.** Large 4:3 gallery with thumbnails, beside a buy box that sticks only when the window is at least 800px tall (a sticky box taller than the window would hide its own bottom).
 - **Skeletons, not spinners,** on browse, search, the listing page and the profile, with `aria-busy` and hidden "Loading…" text.
