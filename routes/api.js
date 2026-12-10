@@ -1,4 +1,5 @@
 const router = require('express').Router();
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { ObjectId } = require('mongodb');
 const multer = require('multer');
@@ -6,15 +7,15 @@ const path = require('path');
 const fs = require('fs');
 const { getDB } = require('../lib/dbConnect');
 const { ensureDemoData } = require('../lib/seed');
+const { UPLOADS_DIR, visibleListings, expireSandboxes, cloneSeedUser } = require('../lib/sandbox');
 
 const SALT_ROUNDS = 10;
 
 // --- File Upload ---
-const uploadsDir = path.join(__dirname, '..', 'public', 'uploads');
-if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadsDir),
+  destination: (req, file, cb) => cb(null, UPLOADS_DIR),
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname);
     cb(null, Date.now() + '-' + Math.round(Math.random() * 1e6) + ext);
@@ -41,12 +42,22 @@ async function authenticate(req, res, next) {
   try {
     const db = await getDB();
     const user = await db.collection('users').findOne({ _id: new ObjectId(req.session.userId) });
-    if (!user) return res.status(401).json({ error: 'User not found' });
+    // A seed account (no sandbox) is never signed into directly.
+    if (!user || !user.sandbox) return res.status(401).json({ error: 'User not found' });
     req.user = user;
     next();
   } catch (err) {
     res.status(500).json({ error: 'Server error' });
   }
+}
+
+// Start a session for a sandboxed user and return them without the hash.
+function signIn(req, user) {
+  req.session.userId = String(user._id);
+  req.session.sandbox = user.sandbox;
+  req.session.clonedFrom = user.clonedFrom;
+  const { password, ...safeUser } = user;
+  return safeUser;
 }
 
 // =====================
@@ -65,13 +76,12 @@ router.post('/auth/login', async (req, res) => {
       return res.status(400).json({ error: 'Username and password required' });
     }
     const db = await getDB();
-    const user = await db.collection('users').findOne({ username });
+    let user = await db.collection('users').findOne({ username });
     if (!user || !bcrypt.compareSync(password, user.password)) {
       return res.status(401).json({ error: 'Invalid username or password' });
     }
-    req.session.userId = String(user._id);
-    const { password: _, ...safeUser } = user;
-    res.json(safeUser);
+    if (!user.sandbox) user = await cloneSeedUser(db, user);
+    res.json(signIn(req, user));
   } catch (err) {
     res.status(500).json({ error: 'Login failed' });
   }
@@ -84,6 +94,7 @@ router.post('/auth/signup', async (req, res) => {
       return res.status(400).json({ error: 'Username and password required' });
     }
     const db = await getDB();
+    await expireSandboxes(db);
     const existing = await db.collection('users').findOne({ username });
     if (existing) {
       return res.status(409).json({ error: 'Username already taken' });
@@ -95,6 +106,8 @@ router.post('/auth/signup', async (req, res) => {
       tel,
       password: bcrypt.hashSync(password, SALT_ROUNDS),
       favoriteListings: [],
+      sandbox: crypto.randomUUID(),
+      createdAt: new Date(),
     });
     res.status(201).json({ _id: result.insertedId, username });
   } catch (err) {
@@ -105,10 +118,8 @@ router.post('/auth/signup', async (req, res) => {
 router.post('/auth/demo', async (req, res) => {
   try {
     const db = await getDB();
-    const user = await ensureDemoData(db);
-    req.session.userId = String(user._id);
-    const { password: _, ...safeUser } = user;
-    res.json(safeUser);
+    const user = await cloneSeedUser(db, await ensureDemoData(db));
+    res.json(signIn(req, user));
   } catch (err) {
     console.error('Demo login error:', err.message);
     res.status(500).json({ error: 'Demo login failed: ' + err.message });
@@ -128,7 +139,7 @@ router.post('/auth/logout', (req, res) => {
 router.get('/listings', async (req, res) => {
   try {
     const db = await getDB();
-    const listings = await db.collection('listings').find({}).toArray();
+    const listings = await db.collection('listings').find(visibleListings(req.session)).toArray();
     res.json(listings);
   } catch (err) {
     res.status(500).json({ error: 'Could not fetch listings' });
@@ -138,7 +149,7 @@ router.get('/listings', async (req, res) => {
 router.get('/listings/search', async (req, res) => {
   try {
     const q = req.query.q || '';
-    const filter = {};
+    const filter = visibleListings(req.session);
     if (q) {
       const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.title = { $regex: escaped, $options: 'i' };
@@ -154,7 +165,10 @@ router.get('/listings/search', async (req, res) => {
 router.get('/listings/:id', async (req, res) => {
   try {
     const db = await getDB();
-    const listing = await db.collection('listings').findOne({ _id: new ObjectId(req.params.id) });
+    const listing = await db.collection('listings').findOne({
+      _id: new ObjectId(req.params.id),
+      ...visibleListings(req.session),
+    });
     if (!listing) return res.status(404).json({ error: 'Listing not found' });
     res.json(listing);
   } catch (err) {
@@ -185,6 +199,7 @@ router.post('/listings', authenticate, upload.array('images', 5), async (req, re
       images,
       favoriteUsers: [],
       createdAt: new Date(),
+      sandbox: req.user.sandbox,
     });
     res.status(201).json({ _id: result.insertedId });
   } catch (err) {
@@ -197,7 +212,7 @@ router.put('/listings/:id', authenticate, async (req, res) => {
     const { title, price, quantity, description, category } = req.body;
     const db = await getDB();
     const result = await db.collection('listings').findOneAndUpdate(
-      { _id: new ObjectId(req.params.id), sellerId: String(req.session.userId) },
+      { _id: new ObjectId(req.params.id), sellerId: String(req.session.userId), sandbox: req.user.sandbox },
       { $set: { title, price: Number(price), quantity: Number(quantity), description, category } },
       { returnDocument: 'after' }
     );
@@ -214,6 +229,7 @@ router.delete('/listings/:id', authenticate, async (req, res) => {
     await db.collection('listings').deleteOne({
       _id: new ObjectId(req.params.id),
       sellerId: String(req.session.userId),
+      sandbox: req.user.sandbox,
     });
     res.status(204).end();
   } catch (err) {
@@ -229,14 +245,14 @@ router.get('/profile', authenticate, async (req, res) => {
   try {
     const db = await getDB();
     const listings = await db.collection('listings')
-      .find({ sellerId: String(req.session.userId) }).toArray();
+      .find({ sellerId: String(req.session.userId), sandbox: req.user.sandbox }).toArray();
 
     const favIds = (req.user.favoriteListings || []).map(id => {
       try { return new ObjectId(id); } catch (e) { return null; }
     }).filter(Boolean);
 
     const favorites = favIds.length
-      ? await db.collection('listings').find({ _id: { $in: favIds } }).toArray()
+      ? await db.collection('listings').find({ _id: { $in: favIds }, ...visibleListings(req.session) }).toArray()
       : [];
 
     const { password, ...user } = req.user;
@@ -249,12 +265,19 @@ router.get('/profile', authenticate, async (req, res) => {
 router.post('/favorites/:id', authenticate, async (req, res) => {
   try {
     const db = await getDB();
+    const listing = await db.collection('listings').findOne({
+      _id: new ObjectId(req.params.id),
+      ...visibleListings(req.session),
+    });
+    if (!listing) return res.status(404).json({ error: 'Listing not found' });
     await db.collection('users').updateOne(
       { _id: new ObjectId(req.session.userId) },
       { $addToSet: { favoriteListings: req.params.id } }
     );
+    // Only a listing in the visitor's own sandbox records who is watching it;
+    // seed listings stay as they are for everyone else.
     await db.collection('listings').updateOne(
-      { _id: new ObjectId(req.params.id) },
+      { _id: listing._id, sandbox: req.user.sandbox },
       { $addToSet: { favoriteUsers: req.user.username } }
     );
     res.status(204).end();
@@ -271,7 +294,7 @@ router.delete('/favorites/:id', authenticate, async (req, res) => {
       { $pull: { favoriteListings: req.params.id } }
     );
     await db.collection('listings').updateOne(
-      { _id: new ObjectId(req.params.id) },
+      { _id: new ObjectId(req.params.id), sandbox: req.user.sandbox },
       { $pull: { favoriteUsers: req.user.username } }
     );
     res.status(204).end();
