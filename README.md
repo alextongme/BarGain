@@ -31,7 +31,7 @@ Started by learning and experimenting with Google Maps API manipulation. Then, I
 This is version 2. The 2016 original used EJS templates, jQuery and the Google Maps API; [REVAMP.md](./REVAMP.md) covers the rebuild.
 
 - Node.js and Express 4, serving a JSON REST API under `/api`
-- MongoDB 6 (native driver), with an in-memory fallback so the demo still works when no database is reachable
+- MongoDB 7 (native driver), with an in-memory fallback so the demo still works when no database is reachable
 - express-session and bcryptjs for login
 - Vanilla HTML, CSS and JavaScript single-page front end
 - Leaflet with OpenStreetMap tiles (no API key needed)
