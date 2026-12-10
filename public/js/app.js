@@ -6,11 +6,11 @@
 var $ = function(s) { return document.querySelector(s); };
 var $$ = function(s) { return document.querySelectorAll(s); };
 
+// Safe in text and in quoted attributes (textContent/innerHTML leaves quotes alone).
 function escapeHtml(str) {
-  if (!str) return '';
-  var d = document.createElement('div');
-  d.textContent = String(str);
-  return d.innerHTML;
+  if (str === null || str === undefined) return '';
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function showToast(msg, type) {
@@ -528,6 +528,23 @@ function searchPage(params, query) {
   });
 }
 
+var HEART_PATH = '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>';
+
+function galleryHtml(l) {
+  var images = l.images || [];
+  if (!images.length) {
+    return '<div class="gallery-main gallery-empty">' + NO_IMAGE_ICON + '<span>No photos yet</span></div>';
+  }
+  var alt = escapeHtml(l.title);
+  return '<div class="gallery-main"><img id="galleryMain" src="' + escapeHtml(images[0]) + '" alt="' + alt + '"></div>' +
+    (images.length > 1
+      ? '<div class="gallery-thumbs" role="group" aria-label="Photos">' + images.map(function(src, i) {
+          return '<button type="button" class="gallery-thumb" data-src="' + escapeHtml(src) + '" aria-label="Photo ' + (i + 1) + ' of ' + images.length + '" aria-pressed="' + (i === 0) + '">' +
+            '<img src="' + escapeHtml(src) + '" alt=""></button>';
+        }).join('') + '</div>'
+      : '');
+}
+
 function listingDetailPage(params) {
   render(
     '<div class="page">' + navbar() +
@@ -536,55 +553,58 @@ function listingDetailPage(params) {
     async function() {
       try {
         var l = await API.getListing(params.id);
-        var imagesHtml = '';
-        if (l.images && l.images.length) {
-          imagesHtml = '<div class="detail-images">' + l.images.map(function(src) { return '<img src="' + src + '" alt="">'; }).join('') + '</div>';
-        }
+        var watching = l.favoriteUsers ? l.favoriteUsers.length : 0;
+        var located = hasCoords(l);
 
         $('#detail').innerHTML =
-          '<a href="#/browse" class="detail-back"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg> Back to listings</a>' +
+          '<a href="#/browse" class="detail-back"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg> Back to listings</a>' +
           '<div class="detail-grid">' +
-            '<div class="detail-main">' +
-              imagesHtml +
-              '<span class="detail-category">' + escapeHtml(CATEGORIES[l.category] || l.category) + '</span>' +
+            '<div class="detail-gallery">' + galleryHtml(l) + '</div>' +
+            '<aside class="buy-box" aria-label="Listing summary">' +
+              '<span class="detail-category">' + escapeHtml(categoryLabel(l.category)) + '</span>' +
               '<h1 class="detail-title">' + escapeHtml(l.title) + '</h1>' +
-              '<p class="detail-price">$' + escapeHtml(String(l.price)) + '</p>' +
+              '<p class="detail-price">' + escapeHtml(formatPrice(l.price)) + '</p>' +
+              (state.user
+                ? '<button class="btn btn-coral btn-block" id="favBtn"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">' + HEART_PATH + '</svg> Save</button>'
+                : '<a href="#/login" class="btn btn-outline btn-block">Log in to Save</a>') +
+              '<dl class="seller">' +
+                '<div><dt>Seller</dt><dd>' + escapeHtml(l.username) + '</dd></div>' +
+                '<div><dt>Email</dt><dd>' + (l.email ? '<a href="mailto:' + escapeHtml(l.email) + '">' + escapeHtml(l.email) + '</a>' : 'Not given') + '</dd></div>' +
+                '<div><dt>Phone</dt><dd>' + (l.tel ? '<a href="tel:' + escapeHtml(String(l.tel).replace(/[^\d+]/g, '')) + '">' + escapeHtml(l.tel) + '</a>' : 'Not given') + '</dd></div>' +
+              '</dl>' +
+              '<p class="detail-watchers"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> ' + watching + (watching === 1 ? ' person' : ' people') + ' watching</p>' +
+              (located ? '<div id="detailMap" class="detail-map"></div>' : '') +
+            '</aside>' +
+            '<div class="detail-info">' +
+              '<h2 class="detail-subhead">Description</h2>' +
               '<p class="detail-desc">' + escapeHtml(l.description) + '</p>' +
-              '<div class="detail-meta">' +
-                '<div class="detail-meta-item"><div class="detail-meta-label">Quantity</div><div class="detail-meta-value">' + escapeHtml(String(l.quantity || 1)) + '</div></div>' +
-                '<div class="detail-meta-item"><div class="detail-meta-label">Seller</div><div class="detail-meta-value">' + escapeHtml(l.username) + '</div></div>' +
-                '<div class="detail-meta-item"><div class="detail-meta-label">Email</div><div class="detail-meta-value">' + escapeHtml(l.email || 'N/A') + '</div></div>' +
-                '<div class="detail-meta-item"><div class="detail-meta-label">Phone</div><div class="detail-meta-value">' + escapeHtml(l.tel || 'N/A') + '</div></div>' +
-              '</div>' +
+              '<h2 class="detail-subhead">Details</h2>' +
+              '<dl class="detail-meta">' +
+                '<div><dt>Quantity</dt><dd>' + escapeHtml(String(l.quantity || 1)) + '</dd></div>' +
+              '</dl>' +
             '</div>' +
-            '<div class="detail-sidebar"><div class="card" style="padding:1.75rem">' +
-              '<h3>Location</h3>' +
-              '<div id="detailMap" class="detail-map"></div>' +
-              '<div class="detail-actions">' +
-                (state.user
-                  ? '<button class="btn btn-coral btn-sm" id="favBtn"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg> Save</button>'
-                  : '<a href="#/login" class="btn btn-outline btn-sm">Log in to Save</a>') +
-                '<a href="#/browse" class="btn btn-outline btn-sm">Back</a>' +
-              '</div>' +
-              '<div class="detail-watchers"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> ' + (l.favoriteUsers ? l.favoriteUsers.length : 0) + ' people watching</div>' +
-            '</div></div>' +
           '</div>';
 
-        if (l.latitude && l.longitude) {
-          var map = L.map('detailMap').setView([+l.latitude, +l.longitude], 14);
-          L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '\u00a9 <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-          }).addTo(map);
-          L.marker([+l.latitude, +l.longitude]).addTo(map);
-          currentMap = map;
+        if (located) {
+          var map = baseMap('detailMap', { scrollWheelZoom: false });
+          map.setView([+l.latitude, +l.longitude], 14);
+          priceMarker(l).addTo(map);
         }
+
+        $$('.gallery-thumb').forEach(function(thumb) {
+          thumb.addEventListener('click', function() {
+            $('#galleryMain').src = thumb.dataset.src;
+            $$('.gallery-thumb').forEach(function(t) { t.setAttribute('aria-pressed', String(t === thumb)); });
+          });
+        });
 
         var favBtn = $('#favBtn');
         if (favBtn) {
           favBtn.addEventListener('click', async function() {
             try {
               await API.addFavorite(l._id);
-              this.innerHTML = '<svg width="14" height="14" fill="currentColor" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg> Saved!'; this.disabled = true;
+              this.innerHTML = '<svg width="16" height="16" fill="currentColor" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">' + HEART_PATH + '</svg> Saved';
+              this.disabled = true;
               showToast('Added to favorites');
             } catch (err) { showToast(err.message, 'error'); }
           });
