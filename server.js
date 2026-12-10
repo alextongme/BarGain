@@ -35,7 +35,12 @@ app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-const port = process.env.PORT || 3000;
-app.listen(port, () => {
-  console.log(`BarGain running at http://localhost:${port}`);
-});
+// Listen only when run directly (node server.js); tests import the app instead.
+if (require.main === module) {
+  const port = process.env.PORT || 3000;
+  app.listen(port, () => {
+    console.log(`BarGain running at http://localhost:${port}`);
+  });
+}
+
+module.exports = app;

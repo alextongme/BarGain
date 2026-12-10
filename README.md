@@ -1,4 +1,6 @@
 # BarGain
+[![CI](https://github.com/alextongme/BarGain/actions/workflows/ci.yml/badge.svg)](https://github.com/alextongme/BarGain/actions/workflows/ci.yml)
+
 ## Live Demo
 **https://bargain.onrender.com/**
 
@@ -37,6 +39,12 @@ npm install
 npm start
 ```
 Then open http://localhost:3000. Set `MONGODB_URI` (and optionally `DB_NAME`) to use a real MongoDB; without it the app uses the in-memory store with the demo listings. Outside local testing, also set `SESSION_SECRET` to a long random string.
+
+### Tests
+```bash
+npm test
+```
+The tests use Node's built-in test runner and need no database or network. They cover the in-memory store's query and update operators, the demo seed, and the `/api` routes over HTTP: signup, login and logout, search, creating listings, seller-only edit and delete, and favorites. GitHub Actions runs them on every push and pull request.
 
 ### Unsolved Problems/Future Work (from the 2016 version)
 Finish CSS styling.
