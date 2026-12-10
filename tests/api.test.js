@@ -339,3 +339,197 @@ test('removing a favorite takes it off the profile and the listing', async () =>
   assert.deepEqual((await user.request('GET', '/api/profile')).body.favorites, []);
   assert.deepEqual((await user.request('GET', `/api/listings/${id}`)).body.favoriteUsers, []);
 });
+
+// --- Bad input: answered with a 4xx, and nothing is saved ---
+
+const uploadedFiles = () => fs.readdirSync(UPLOADS_DIR).sort();
+
+function listingForm(files) {
+  const form = new FormData();
+  form.append('title', 'Lamp');
+  form.append('price', '20');
+  for (const [name, type, size = 10] of files) {
+    form.append('images', new Blob([new Uint8Array(size)], { type }), name);
+  }
+  return form;
+}
+
+test('deleting a listing that is missing or not yours answers 404, a malformed id 400', async () => {
+  const seller = await signedInUser();
+  const other = await signedInUser();
+  const id = await createListing(seller.request);
+
+  assert.equal((await other.request('DELETE', `/api/listings/${id}`)).status, 404);
+  assert.equal((await seller.request('DELETE', `/api/listings/${new ObjectId()}`)).status, 404);
+  assert.equal((await seller.request('DELETE', '/api/listings/not-an-id')).status, 400);
+
+  assert.equal((await seller.request('DELETE', `/api/listings/${id}`)).status, 204);
+  assert.equal((await seller.request('DELETE', `/api/listings/${id}`)).status, 404);
+});
+
+test('a new listing with a bad field is refused', async () => {
+  const { request } = await signedInUser();
+  const bad = [
+    { price: 'abc' },
+    { price: '' },
+    { price: -1 },
+    { price: { $gt: 0 } },
+    { title: '   ' },
+    { title: 'x'.repeat(101) },
+    { title: ['Road bike'] },
+    { quantity: 0 },
+    { quantity: 1.5 },
+    { quantity: 'many' },
+    { description: { text: 'hi' } },
+    { category: 7 },
+    { latitude: 91, longitude: 0 },
+    { latitude: 0, longitude: 'east' },
+  ];
+
+  for (const fields of bad) {
+    const res = await request('POST', '/api/listings', { title: 'Road bike', price: 250, ...fields });
+    assert.equal(res.status, 400, JSON.stringify(fields));
+    assert.equal(typeof res.body.error, 'string');
+  }
+  assert.deepEqual((await request('GET', '/api/profile')).body.listings, []);
+});
+
+test('a new listing treats blank form fields as not sent', async () => {
+  const { request } = await signedInUser();
+  const id = await createListing(request, { price: '0', quantity: '', category: '', latitude: '', longitude: '' });
+
+  const { body } = await request('GET', `/api/listings/${id}`);
+  assert.equal(body.price, 0);
+  assert.equal(body.quantity, 1);
+  assert.equal(body.category, 'other');
+  assert.equal(body.latitude, null);
+  assert.equal(body.longitude, null);
+});
+
+test('editing a listing with a bad field is refused and changes nothing', async () => {
+  const { request } = await signedInUser();
+  const id = await createListing(request, { quantity: 3, description: 'Steel frame' });
+  const before = (await request('GET', `/api/listings/${id}`)).body;
+  const bad = [
+    { price: 'abc' },
+    { price: '' },
+    { price: -5 },
+    { title: '' },
+    { quantity: 0 },
+    { quantity: '2.5' },
+    { description: 12 },
+    { category: {} },
+    {},
+  ];
+
+  for (const fields of bad) {
+    const res = await request('PUT', `/api/listings/${id}`, fields);
+    assert.equal(res.status, 400, JSON.stringify(fields));
+  }
+  assert.deepEqual((await request('GET', `/api/listings/${id}`)).body, before);
+  assert.equal((await request('PUT', '/api/listings/not-an-id', { price: 1 })).status, 400);
+});
+
+test('editing a listing changes only the fields that were sent', async () => {
+  const { request } = await signedInUser();
+  const id = await createListing(request, { quantity: 3, description: 'Steel frame', category: 'sports' });
+
+  const updated = await request('PUT', `/api/listings/${id}`, { price: '199.50' });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.price, 199.5);
+  assert.equal(updated.body.title, 'Road bike');
+  assert.equal(updated.body.quantity, 3);
+  assert.equal(updated.body.description, 'Steel frame');
+  assert.equal(updated.body.category, 'sports');
+});
+
+test('login and signup refuse a username or password that is not text', async () => {
+  const request = client();
+  const bad = [
+    { username: { $ne: null }, password: 'pw' },
+    { username: 'demo', password: { $ne: null } },
+    { username: ['demo'], password: 'pw' },
+    { username: 'demo', password: 12345 },
+  ];
+
+  for (const body of bad) {
+    assert.equal((await request('POST', '/api/auth/login', body)).status, 400, JSON.stringify(body));
+    assert.equal((await request('POST', '/api/auth/signup', body)).status, 400, JSON.stringify(body));
+  }
+  const oddEmail = { username: 'oddemail', password: 'pw', email: { a: 1 } };
+  assert.equal((await request('POST', '/api/auth/signup', oddEmail)).status, 400);
+  assert.equal((await request('GET', '/api/me')).status, 401);
+});
+
+test('search refuses a repeated or nested q', async () => {
+  const request = client();
+
+  assert.equal((await request('GET', '/api/listings/search?q=bike&q=lamp')).status, 400);
+  assert.equal((await request('GET', '/api/listings/search?q[a]=bike')).status, 400);
+  assert.equal((await request('GET', '/api/listings/search')).status, 200);
+});
+
+test('an unknown /api path answers 404 in JSON, and other paths still get the page', async () => {
+  const request = client();
+
+  for (const method of ['GET', 'POST', 'PUT', 'DELETE']) {
+    const res = await request(method, '/api/no-such-thing');
+    assert.equal(res.status, 404, method);
+    assert.deepEqual(res.body, { error: 'Not found' });
+  }
+
+  const page = await request('GET', '/some/page');
+  assert.equal(page.status, 200);
+  assert.match(page.body, /<html/i);
+});
+
+test('a refused upload answers 400 and leaves no file behind', async () => {
+  const { request } = await signedInUser();
+  const before = uploadedFiles();
+  const sixPhotos = [1, 2, 3, 4, 5, 6].map(n => [`photo${n}.png`, 'image/png']);
+  const refused = {
+    'wrong type': [['notes.txt', 'text/plain']],
+    'image name, wrong content type': [['photo.png', 'text/html']],
+    'over 5 MB': [['huge.png', 'image/png', 5 * 1024 * 1024 + 1]],
+    'six photos': sixPhotos,
+    'a good photo, then a bad file': [['ok.png', 'image/png'], ['notes.txt', 'text/plain']],
+  };
+
+  for (const [name, files] of Object.entries(refused)) {
+    const res = await request('POST', '/api/listings', listingForm(files));
+    assert.equal(res.status, 400, name);
+    assert.equal(typeof res.body.error, 'string', name);
+  }
+  assert.deepEqual((await request('GET', '/api/profile')).body.listings, []);
+  assert.deepEqual(uploadedFiles(), before);
+});
+
+test('a listing refused for a bad field does not keep its photo', async () => {
+  const { request } = await signedInUser();
+  const before = uploadedFiles();
+  const form = listingForm([['lamp.png', 'image/png']]);
+  form.set('price', 'abc');
+
+  assert.equal((await request('POST', '/api/listings', form)).status, 400);
+  assert.deepEqual(uploadedFiles(), before);
+});
+
+test('a favorite with a malformed or unknown id is refused and saves nothing', async () => {
+  const { request } = await signedInUser();
+
+  assert.equal((await request('POST', '/api/favorites/not-an-id')).status, 400);
+  assert.equal((await request('POST', `/api/favorites/${new ObjectId()}`)).status, 404);
+  assert.equal((await request('DELETE', '/api/favorites/not-an-id')).status, 400);
+
+  assert.deepEqual((await request('GET', '/api/me')).body.favoriteListings, []);
+  assert.deepEqual((await request('GET', '/api/profile')).body.favorites, []);
+});
+
+test('removing a favorite that is not there changes nothing', async () => {
+  const user = await signedInUser();
+  const id = await createListing(user.request);
+  await user.request('POST', `/api/favorites/${id}`);
+
+  assert.equal((await user.request('DELETE', `/api/favorites/${new ObjectId()}`)).status, 204);
+  assert.deepEqual((await user.request('GET', '/api/me')).body.favoriteListings, [id]);
+});

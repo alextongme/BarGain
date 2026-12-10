@@ -48,7 +48,7 @@ Then open http://localhost:3000. Set `MONGODB_URI` (and optionally `DB_NAME`) to
 ```bash
 npm test
 ```
-The tests use Node's built-in test runner and need no database or network. They cover the in-memory store's query and update operators, the demo seed, and the `/api` routes over HTTP: signup, login and logout, search, creating listings, seller-only edit and delete, and favorites. GitHub Actions runs them on every push and pull request.
+The tests use Node's built-in test runner and need no database or network. They cover the in-memory store's query and update operators, the demo seed, and the `/api` routes over HTTP: signup, login and logout, search, creating listings, seller-only edit and delete, favorites, and bad input (refused with a 4xx, nothing saved). GitHub Actions runs them on every push and pull request.
 
 ### License
 [MIT](./LICENSE)
