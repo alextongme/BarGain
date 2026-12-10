@@ -167,6 +167,20 @@ h3 { font-size: 1.1rem; }
 
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 
+/* A unit drawn inside the field ("$" on price); the field's own label stays outside. */
+.input-prefix { position: relative; }
+.input-prefix-sign {
+  position: absolute;
+  left: 1rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--slate);
+  font-size: 0.95rem;
+  font-weight: 500;
+  pointer-events: none;
+}
+.input-prefix .form-input { padding-left: 1.9rem; }
+
 .form-location {
   display: flex;
   align-items: center;
@@ -256,15 +270,24 @@ h3 { font-size: 1.1rem; }
 }
 
 .nav-search {
+  position: relative;
   margin-left: auto;
   flex-shrink: 0;
+}
+.nav-search-icon {
+  position: absolute;
+  left: 0.95rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--slate);
+  pointer-events: none;
 }
 
 .nav-search-input {
   background: var(--sand);
   border: 1.5px solid var(--border);
   border-radius: var(--radius-full);
-  padding: 0.5rem 1.15rem;
+  padding: 0.5rem 1.15rem 0.5rem 2.45rem;
   color: var(--charcoal);
   font-family: var(--font-body);
   font-size: 0.88rem;
@@ -295,7 +318,12 @@ h3 { font-size: 1.1rem; }
   background: var(--charcoal);
   margin: 5px 0;
   border-radius: 2px;
+  transition: transform 0.2s var(--ease), opacity 0.2s var(--ease);
 }
+/* Open: the outer bars cross into an X (bar centres sit 7px apart), the middle one fades. */
+.nav-toggle[aria-expanded="true"] span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+.nav-toggle[aria-expanded="true"] span:nth-child(2) { opacity: 0; }
+.nav-toggle[aria-expanded="true"] span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
 
 /* --- Layout --- */
 .page { padding-top: 68px; min-height: 100vh; min-height: 100dvh; animation: fadeIn 0.35s ease-out; }
@@ -751,6 +779,8 @@ h3 { font-size: 1.1rem; }
   border: 1px solid rgba(45, 42, 38, 0.22);
   border-radius: var(--radius-full);
 }
+/* The "+3" on a merged pill: same colour as the price, lighter weight. */
+.price-pill-more { font-weight: 500; }
 .price-marker.is-hover .price-pill,
 .price-marker.is-active .price-pill {
   color: var(--white);
@@ -1203,7 +1233,7 @@ h3 { font-size: 1.1rem; }
 
 /* iOS Safari zooms the page into any text field under 16px. */
 @media (max-width: 768px), (pointer: coarse) {
-  .form-input, .form-select, .form-textarea, .nav-search-input { font-size: 16px; }
+  .form-input, .form-select, .form-textarea, .nav-search-input, .input-prefix-sign { font-size: 16px; }
 }
 
 @media (pointer: coarse) {
