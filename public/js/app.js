@@ -27,34 +27,74 @@ function showToast(msg, type) {
 // --- State ---
 var state = { user: null };
 
+function formatPrice(price) {
+  var n = Number(price);
+  return '$' + (Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : String(price));
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 // --- Map ---
+var NYC = { lat: 40.7128, lng: -74.006 };
 var currentMap = null;
 function destroyMap() { if (currentMap) { currentMap.remove(); currentMap = null; } }
 
-function createMap(id, listings, center, zoom) {
-  var map = L.map(id).setView([center.lat, center.lng], zoom || 4);
+// OpenStreetMap tiles, muted to a quiet grey in CSS (.map-tiles) so the price
+// pills carry the colour. CARTO's keyless Positron tiles were the plan, but they
+// now come back watermarked "API key required".
+function baseMap(id, options) {
+  var map = L.map(id, Object.assign({ attributionControl: false }, options));
+  // Bottom left, so the corner links at the bottom right never cover it.
+  L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '\u00a9 <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19,
+    attribution: '\u00a9 <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    className: 'map-tiles',
+    maxZoom: 19,
   }).addTo(map);
-  // On narrow maps, keep popups narrow enough to sit clear of the zoom buttons.
-  var popupOptions = { maxWidth: Math.min(300, map.getSize().x - 115), autoPanPaddingTopLeft: L.point(60, 10) };
-  (listings || []).forEach(function(l) {
-    if (l.latitude && l.longitude) {
-      L.marker([+l.latitude, +l.longitude]).addTo(map)
-        .bindPopup('<strong>' + escapeHtml(l.title) + '</strong><br>$' + escapeHtml(String(l.price)) + '<br><a href="#/listing/' + l._id + '">View Details</a>', popupOptions);
-    }
-  });
   currentMap = map;
   return map;
 }
 
+function hasCoords(l) {
+  return l.latitude != null && l.longitude != null && l.latitude !== '' && l.longitude !== '';
+}
+
+// A zero-size icon at the point; the pill inside is centred on it with CSS.
+function priceMarker(l) {
+  return L.marker([+l.latitude, +l.longitude], {
+    icon: L.divIcon({
+      className: 'price-marker',
+      html: '<span class="price-pill">' + escapeHtml(formatPrice(l.price)) + '</span>',
+      iconSize: [0, 0],
+    }),
+    title: l.title,
+    riseOnHover: true,
+  });
+}
+
+function fitToMarkers(map, markers) {
+  if (!markers.length) { map.setView([NYC.lat, NYC.lng], 11); return; }
+  var bounds = L.latLngBounds(markers.map(function(m) { return m.getLatLng(); }));
+  // In the split view the corner links sit over the map's bottom right corner,
+  // so leave pills more room there.
+  var split = window.matchMedia('(min-width: 1024px)').matches;
+  map.fitBounds(bounds, { paddingTopLeft: [40, 40], paddingBottomRight: [40, split ? 88 : 24], maxZoom: 14, animate: false });
+}
+
 // --- Geolocation ---
+// Resolves with `fallback: true` when there is no fix. The browser's own timeout
+// only starts once the person answers the prompt, so an ignored prompt would
+// otherwise leave this pending forever.
 function getLocation() {
   return new Promise(function(resolve) {
-    if (!navigator.geolocation) { resolve({ lat: 40.7128, lng: -74.006 }); return; }
+    var fallback = { lat: NYC.lat, lng: NYC.lng, fallback: true };
+    if (!navigator.geolocation) { resolve(fallback); return; }
+    var timer = setTimeout(function() { resolve(fallback); }, 10000);
     navigator.geolocation.getCurrentPosition(
-      function(p) { resolve({ lat: p.coords.latitude, lng: p.coords.longitude }); },
-      function() { resolve({ lat: 40.7128, lng: -74.006 }); },
+      function(p) { clearTimeout(timer); resolve({ lat: p.coords.latitude, lng: p.coords.longitude }); },
+      function() { clearTimeout(timer); resolve(fallback); },
       { enableHighAccuracy: true, timeout: 8000 }
     );
   });
@@ -157,22 +197,23 @@ function navbar(active) {
   '</nav>';
 }
 
+var NO_IMAGE_ICON = '<svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>';
+
+function categoryLabel(key) { return CATEGORIES[key] || key || 'Other'; }
+
 function listingCard(l) {
   var imgHtml = (l.images && l.images.length)
-    ? '<img class="card-image" src="' + l.images[0] + '" alt="">'
-    : '<div class="card-no-image"><svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></div>';
+    ? '<img class="card-image" src="' + escapeHtml(l.images[0]) + '" alt="" loading="lazy">'
+    : '<div class="card-no-image">' + NO_IMAGE_ICON + '</div>';
+  var watching = l.favoriteUsers ? l.favoriteUsers.length : 0;
 
-  return '<a href="#/listing/' + l._id + '" class="card listing-card">' +
-    imgHtml +
+  return '<a href="#/listing/' + l._id + '" class="listing-card" data-id="' + l._id + '" data-cat="' + escapeHtml(l.category) + '">' +
+    '<div class="card-media">' + imgHtml + '</div>' +
     '<div class="card-body">' +
-      '<span class="card-category">' + escapeHtml(CATEGORIES[l.category] || l.category) + '</span>' +
+      '<span class="card-category">' + escapeHtml(categoryLabel(l.category)) + '</span>' +
       '<h3 class="card-title">' + escapeHtml(l.title) + '</h3>' +
-      '<p class="card-price">$' + escapeHtml(String(l.price)) + '</p>' +
-      '<p class="card-desc">' + escapeHtml(l.description) + '</p>' +
-      '<div class="card-footer">' +
-        '<span>' + escapeHtml(l.username) + '</span>' +
-        '<span>' + (l.favoriteUsers ? l.favoriteUsers.length : 0) + ' watching</span>' +
-      '</div>' +
+      '<p class="card-price">' + escapeHtml(formatPrice(l.price)) + '</p>' +
+      '<p class="card-meta">' + escapeHtml(l.username) + ' &middot; ' + watching + ' watching</p>' +
     '</div>' +
   '</a>';
 }
@@ -349,59 +390,142 @@ function signupPage() {
   );
 }
 
-function browsePage() {
+// Browse and search share one layout: cards in a column, the map beside them
+// (stacked above them on narrow screens), pills on the map tied to the cards.
+// opts: active, loadingTitle, load(), title(count, categoryLabel), emptyHtml, errorText
+function resultsPage(opts) {
   render(
-    '<div class="page">' + navbar('browse') +
-      '<div id="map" class="map-container"></div>' +
-      '<section class="listings-section"><div class="container">' +
-        '<div class="section-header">' +
-          '<h2>All Listings</h2>' +
-        '</div>' +
-        '<div id="grid" class="listings-grid"><div class="loader"></div></div>' +
-      '</div></section>' +
+    '<div class="page">' + navbar(opts.active) +
+      '<div class="results-layout">' +
+        '<section class="results-list" aria-labelledby="resultsTitle">' +
+          '<h1 id="resultsTitle" class="results-title">' + opts.loadingTitle + '</h1>' +
+          '<div id="chips" class="chips" role="group" aria-label="Filter by category"></div>' +
+          '<div id="grid" class="listings-grid"><div class="loader"></div></div>' +
+        '</section>' +
+        '<div class="results-map"><div id="map" class="map-container"></div></div>' +
+      '</div>' +
     '</div>',
     async function() {
-      try {
-        var listings = await API.getListings();
-        var loc = await getLocation();
-        createMap('map', listings, loc, listings.length ? 4 : 12);
-        var grid = $('#grid');
-        grid.innerHTML = listings.length
-          ? listings.map(listingCard).join('')
-          : '<div class="empty"><div class="empty-icon"><svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></div><p>No listings yet. Be the first to sell something!</p></div>';
-      } catch (err) {
-        $('#grid').innerHTML = '<div class="empty"><p>Could not load listings.</p></div>';
+      var listings;
+      try { listings = await opts.load(); }
+      catch (err) {
+        $('#grid').innerHTML = '<div class="empty"><p>' + opts.errorText + '</p></div>';
+        return;
       }
+
+      var grid = $('#grid');
+      var title = $('#resultsTitle');
+      title.textContent = opts.title(listings.length);
+      grid.innerHTML = listings.length ? listings.map(listingCard).join('') : opts.emptyHtml;
+
+      // Map: one price pill per listing, fitted to wherever the listings are.
+      var map = baseMap('map', { scrollWheelZoom: true });
+      var markers = {};
+      listings.forEach(function(l) {
+        if (!hasCoords(l)) return;
+        markers[l._id] = priceMarker(l).addTo(map).on('click', function() { markCard(l._id); });
+      });
+      var visibleMarkers = function() {
+        return Object.keys(markers).map(function(id) { return markers[id]; })
+          .filter(function(m) { return map.hasLayer(m); });
+      };
+      fitToMarkers(map, visibleMarkers());
+
+      // Location never blocks the first paint. When it does arrive, show it,
+      // and centre on it if there is nothing else to look at.
+      getLocation().then(function(loc) {
+        if (loc.fallback || currentMap !== map) return;
+        L.circleMarker([loc.lat, loc.lng], {
+          radius: 6, weight: 2, color: '#FFFFFF', fillColor: '#2D2A26', fillOpacity: 1, interactive: false,
+        }).addTo(map);
+        if (!visibleMarkers().length) map.setView([loc.lat, loc.lng], 12);
+      });
+
+      function pillFor(id) { var m = markers[id]; return m && m.getElement(); }
+
+      function setHover(id, on) {
+        var el = pillFor(id);
+        if (!el) return;
+        el.classList.toggle('is-hover', on);
+        markers[id].setZIndexOffset(on ? 1000 : 0);
+      }
+
+      function markCard(id) {
+        $$('.listing-card.is-marked').forEach(function(c) { c.classList.remove('is-marked'); });
+        $$('.price-marker.is-active').forEach(function(p) { p.classList.remove('is-active'); });
+        var card = grid.querySelector('[data-id="' + id + '"]');
+        if (!card) return;
+        card.classList.add('is-marked');
+        pillFor(id).classList.add('is-active');
+        card.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
+        card.focus({ preventScroll: true });
+      }
+
+      $$('.listing-card').forEach(function(card) {
+        var id = card.dataset.id;
+        card.addEventListener('mouseenter', function() { setHover(id, true); });
+        card.addEventListener('mouseleave', function() { setHover(id, false); });
+        card.addEventListener('focus', function() { setHover(id, true); });
+        card.addEventListener('blur', function() { setHover(id, false); });
+      });
+
+      // Category chips, from the categories these listings actually have.
+      var present = {};
+      listings.forEach(function(l) { present[l.category] = true; });
+      var cats = Object.keys(CATEGORIES).filter(function(k) { return present[k]; })
+        .concat(Object.keys(present).filter(function(k) { return !CATEGORIES[k]; }));
+      if (cats.length < 2) return;
+
+      var chips = $('#chips');
+      chips.innerHTML = '<button type="button" class="chip" data-cat="" aria-pressed="true">All</button>' +
+        cats.map(function(k) {
+          return '<button type="button" class="chip" data-cat="' + escapeHtml(k) + '" aria-pressed="false">' + escapeHtml(categoryLabel(k)) + '</button>';
+        }).join('');
+
+      chips.addEventListener('click', function(e) {
+        var chip = e.target.closest('.chip');
+        if (!chip) return;
+        var cat = chip.dataset.cat;
+        chips.querySelectorAll('.chip').forEach(function(c) { c.setAttribute('aria-pressed', String(c === chip)); });
+        var count = 0;
+        listings.forEach(function(l) {
+          var show = !cat || l.category === cat;
+          var card = grid.querySelector('[data-id="' + l._id + '"]');
+          if (card) card.hidden = !show;
+          if (show) count++;
+          var m = markers[l._id];
+          if (m) { if (show) m.addTo(map); else map.removeLayer(m); }
+        });
+        title.textContent = opts.title(count, cat ? categoryLabel(cat) : '');
+        fitToMarkers(map, visibleMarkers());
+      });
     }
   );
 }
 
+function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+
+function browsePage() {
+  resultsPage({
+    active: 'browse',
+    loadingTitle: 'Listings',
+    load: function() { return API.getListings(); },
+    title: function(n, cat) { return plural(n, 'listing') + (cat ? ' in ' + cat : ''); },
+    emptyHtml: '<div class="empty"><div class="empty-icon">' + NO_IMAGE_ICON + '</div><p>No listings yet. Be the first to sell something!</p></div>',
+    errorText: 'Could not load listings.',
+  });
+}
+
 function searchPage(params, query) {
   var q = query.q || '';
-  render(
-    '<div class="page">' + navbar('browse') +
-      '<div id="map" class="map-container"></div>' +
-      '<section class="listings-section"><div class="container">' +
-        '<div class="section-header">' +
-          '<h2>Results for "' + escapeHtml(q) + '"</h2>' +
-        '</div>' +
-        '<div id="grid" class="listings-grid"><div class="loader"></div></div>' +
-      '</div></section>' +
-    '</div>',
-    async function() {
-      try {
-        var listings = await API.searchListings(q);
-        var loc = await getLocation();
-        createMap('map', listings, loc, 10);
-        var grid = $('#grid');
-        grid.innerHTML = listings.length
-          ? listings.map(listingCard).join('')
-          : '<div class="empty"><div class="empty-icon"><svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div><p>No results for "' + escapeHtml(q) + '"</p></div>';
-      } catch (err) {
-        $('#grid').innerHTML = '<div class="empty"><p>Search failed. Please try again.</p></div>';
-      }
-    }
-  );
+  resultsPage({
+    active: 'browse',
+    loadingTitle: 'Results for “' + escapeHtml(q) + '”',
+    load: function() { return API.searchListings(q); },
+    title: function(n, cat) { return plural(n, 'result') + ' for “' + q + '”' + (cat ? ' in ' + cat : ''); },
+    emptyHtml: '<div class="empty"><div class="empty-icon"><svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div><p>No results for “' + escapeHtml(q) + '”</p></div>',
+    errorText: 'Search failed. Please try again.',
+  });
 }
 
 function listingDetailPage(params) {
