@@ -21,6 +21,7 @@ const storage = multer.diskStorage({
     cb(null, Date.now() + '-' + Math.round(Math.random() * 1e6) + ext);
   },
 });
+const MAX_IMAGES = 5;
 const upload = multer({
   storage,
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -29,10 +30,117 @@ const upload = multer({
     if (allowed.test(path.extname(file.originalname).toLowerCase()) && allowed.test(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Only image files are allowed'));
+      const err = new Error('Only image files are allowed');
+      err.rejectedUpload = true;
+      cb(err);
     }
   },
 });
+
+const UPLOAD_ERRORS = {
+  LIMIT_FILE_SIZE: 'Each photo must be 5 MB or smaller',
+  LIMIT_FILE_COUNT: 'Up to 5 photos per listing',
+  LIMIT_UNEXPECTED_FILE: 'Up to 5 photos per listing, sent as "images"',
+};
+
+// Run the upload, and answer 400 when a file is turned away (wrong type, too
+// big, too many) instead of letting it fall through as a 500.
+function uploadImages(req, res, next) {
+  upload.array('images', MAX_IMAGES)(req, res, (err) => {
+    if (!err) return next();
+    if (err.rejectedUpload) return res.status(400).json({ error: err.message });
+    if (err instanceof multer.MulterError) {
+      return res.status(400).json({ error: UPLOAD_ERRORS[err.code] || 'Upload rejected' });
+    }
+    res.status(500).json({ error: 'Upload failed' });
+  });
+}
+
+// Delete photos that were saved for a listing that was then refused.
+async function removeUploads(files) {
+  for (const file of files || []) {
+    await fs.promises.rm(file.path, { force: true }).catch(() => {});
+  }
+}
+
+// --- Listing fields ---
+const MAX_TITLE = 100;
+const MAX_DESCRIPTION = 2000;
+const MAX_CATEGORY = 50;
+
+// A number from JSON, or from a form field (a string). NaN for anything else,
+// an empty string included.
+function toNumber(value) {
+  if (typeof value === 'number') return value;
+  if (typeof value === 'string' && value.trim() !== '') return Number(value);
+  return NaN;
+}
+
+// A form sends an empty string for a field the visitor left blank.
+function isBlank(value) {
+  return value === undefined || value === null || value === '';
+}
+
+// Check the listing fields a request sent. Returns { error } for the first bad
+// one, or { fields } holding only the fields that were sent, as clean values.
+function readListingFields(body) {
+  const fields = {};
+
+  if (body.title !== undefined) {
+    if (typeof body.title !== 'string' || !body.title.trim() || body.title.length > MAX_TITLE) {
+      return { error: `Title must be 1 to ${MAX_TITLE} characters` };
+    }
+    fields.title = body.title.trim();
+  }
+
+  if (body.price !== undefined) {
+    const price = toNumber(body.price);
+    if (!Number.isFinite(price) || price < 0) {
+      return { error: 'Price must be a number, 0 or more' };
+    }
+    fields.price = price;
+  }
+
+  if (!isBlank(body.quantity)) {
+    const quantity = toNumber(body.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      return { error: 'Quantity must be a whole number, 1 or more' };
+    }
+    fields.quantity = quantity;
+  }
+
+  if (body.description !== undefined) {
+    if (typeof body.description !== 'string' || body.description.length > MAX_DESCRIPTION) {
+      return { error: `Description must be text, up to ${MAX_DESCRIPTION} characters` };
+    }
+    fields.description = body.description;
+  }
+
+  if (!isBlank(body.category)) {
+    if (typeof body.category !== 'string' || body.category.length > MAX_CATEGORY) {
+      return { error: 'Category must be text' };
+    }
+    fields.category = body.category;
+  }
+
+  if (!isBlank(body.latitude)) {
+    const latitude = toNumber(body.latitude);
+    if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+      return { error: 'Latitude must be between -90 and 90' };
+    }
+    fields.latitude = latitude;
+  }
+
+  if (!isBlank(body.longitude)) {
+    const longitude = toNumber(body.longitude);
+    if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      return { error: 'Longitude must be between -180 and 180' };
+    }
+    fields.longitude = longitude;
+  }
+
+  return { fields };
+}
 
 // --- Auth Middleware ---
 async function authenticate(req, res, next) {
@@ -64,6 +172,12 @@ function signIn(req, user) {
 //   AUTH
 // =====================
 
+// A username or password has to be a non-empty string. Anything else (an
+// object, a list) would reach the database query or the hash as it is.
+function isText(value) {
+  return typeof value === 'string' && value !== '';
+}
+
 router.get('/me', authenticate, (req, res) => {
   const { password, ...user } = req.user;
   res.json(user);
@@ -72,7 +186,7 @@ router.get('/me', authenticate, (req, res) => {
 router.post('/auth/login', async (req, res) => {
   try {
     const { username, password } = req.body;
-    if (!username || !password) {
+    if (!isText(username) || !isText(password)) {
       return res.status(400).json({ error: 'Username and password required' });
     }
     const db = await getDB();
@@ -90,8 +204,13 @@ router.post('/auth/login', async (req, res) => {
 router.post('/auth/signup', async (req, res) => {
   try {
     const { fullname, username, email, tel, password } = req.body;
-    if (!username || !password) {
+    if (!isText(username) || !isText(password)) {
       return res.status(400).json({ error: 'Username and password required' });
+    }
+    for (const value of [fullname, email, tel]) {
+      if (value !== undefined && typeof value !== 'string') {
+        return res.status(400).json({ error: 'Name, email and phone must be text' });
+      }
     }
     const db = await getDB();
     await expireSandboxes(db);
@@ -149,6 +268,10 @@ router.get('/listings', async (req, res) => {
 router.get('/listings/search', async (req, res) => {
   try {
     const q = req.query.q || '';
+    // ?q=a&q=b arrives as a list, not a string.
+    if (typeof q !== 'string') {
+      return res.status(400).json({ error: 'Send one search term' });
+    }
     const filter = visibleListings(req.session);
     if (q) {
       const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -176,24 +299,28 @@ router.get('/listings/:id', async (req, res) => {
   }
 });
 
-router.post('/listings', authenticate, upload.array('images', 5), async (req, res) => {
+router.post('/listings', authenticate, uploadImages, async (req, res) => {
   try {
-    const { title, price, quantity, description, category, latitude, longitude } = req.body;
-    if (!title || price == null) {
-      return res.status(400).json({ error: 'Title and price required' });
+    let { fields, error } = readListingFields(req.body);
+    if (!error && (fields.title === undefined || fields.price === undefined)) {
+      error = 'Title and price required';
+    }
+    if (error) {
+      await removeUploads(req.files);
+      return res.status(400).json({ error });
     }
     const images = (req.files || []).map(f => '/uploads/' + f.filename);
     const db = await getDB();
     const result = await db.collection('listings').insertOne({
       sellerId: String(req.session.userId),
       username: req.user.username,
-      title,
-      price: Number(price),
-      quantity: Number(quantity) || 1,
-      description: description || '',
-      category: category || 'other',
-      latitude: latitude ? Number(latitude) : null,
-      longitude: longitude ? Number(longitude) : null,
+      title: fields.title,
+      price: fields.price,
+      quantity: fields.quantity === undefined ? 1 : fields.quantity,
+      description: fields.description || '',
+      category: fields.category || 'other',
+      latitude: fields.latitude === undefined ? null : fields.latitude,
+      longitude: fields.longitude === undefined ? null : fields.longitude,
       email: req.user.email,
       tel: req.user.tel,
       images,
@@ -203,37 +330,50 @@ router.post('/listings', authenticate, upload.array('images', 5), async (req, re
     });
     res.status(201).json({ _id: result.insertedId });
   } catch (err) {
+    await removeUploads(req.files);
     res.status(500).json({ error: 'Could not create listing' });
   }
 });
 
 router.put('/listings/:id', authenticate, async (req, res) => {
   try {
-    const { title, price, quantity, description, category } = req.body;
+    const { fields, error } = readListingFields(req.body);
+    if (error) return res.status(400).json({ error });
+    // An edit changes these five; where the listing sits on the map stays.
+    const changes = {};
+    for (const name of ['title', 'price', 'quantity', 'description', 'category']) {
+      if (fields[name] !== undefined) changes[name] = fields[name];
+    }
+    if (Object.keys(changes).length === 0) {
+      return res.status(400).json({ error: 'Nothing to update' });
+    }
     const db = await getDB();
     const result = await db.collection('listings').findOneAndUpdate(
       { _id: new ObjectId(req.params.id), sellerId: String(req.session.userId), sandbox: req.user.sandbox },
-      { $set: { title, price: Number(price), quantity: Number(quantity), description, category } },
+      { $set: changes },
       { returnDocument: 'after' }
     );
     if (!result) return res.status(404).json({ error: 'Listing not found or not yours' });
     res.json(result);
   } catch (err) {
-    res.status(400).json({ error: 'Update failed' });
+    res.status(400).json({ error: 'Invalid listing ID' });
   }
 });
 
 router.delete('/listings/:id', authenticate, async (req, res) => {
   try {
     const db = await getDB();
-    await db.collection('listings').deleteOne({
+    const result = await db.collection('listings').deleteOne({
       _id: new ObjectId(req.params.id),
       sellerId: String(req.session.userId),
       sandbox: req.user.sandbox,
     });
+    if (result.deletedCount === 0) {
+      return res.status(404).json({ error: 'Listing not found or not yours' });
+    }
     res.status(204).end();
   } catch (err) {
-    res.status(400).json({ error: 'Delete failed' });
+    res.status(400).json({ error: 'Invalid listing ID' });
   }
 });
 
@@ -288,19 +428,25 @@ router.post('/favorites/:id', authenticate, async (req, res) => {
 
 router.delete('/favorites/:id', authenticate, async (req, res) => {
   try {
+    const listingId = new ObjectId(req.params.id); // throws on a malformed id, before any write
     const db = await getDB();
     await db.collection('users').updateOne(
       { _id: new ObjectId(req.session.userId) },
       { $pull: { favoriteListings: req.params.id } }
     );
     await db.collection('listings').updateOne(
-      { _id: new ObjectId(req.params.id), sandbox: req.user.sandbox },
+      { _id: listingId, sandbox: req.user.sandbox },
       { $pull: { favoriteUsers: req.user.username } }
     );
     res.status(204).end();
   } catch (err) {
     res.status(400).json({ error: 'Could not remove favorite' });
   }
+});
+
+// Any other /api path, whatever the method: a JSON 404, not the home page.
+router.use((req, res) => {
+  res.status(404).json({ error: 'Not found' });
 });
 
 module.exports = router;
