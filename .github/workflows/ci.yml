@@ -1,0 +1,18 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          # The repo has no lockfile, so there is nothing to key an npm cache on.
+          package-manager-cache: false
+      - run: npm install --no-package-lock
+      - run: npm test
