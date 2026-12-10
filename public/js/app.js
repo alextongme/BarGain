@@ -18,10 +18,11 @@ function showToast(msg, type) {
   if (old) old.remove();
   var el = document.createElement('div');
   el.className = 'toast' + (type === 'error' ? ' toast-error' : '');
-  el.textContent = msg;
+  el.setAttribute('role', type === 'error' ? 'alert' : 'status');
   document.body.appendChild(el);
-  requestAnimationFrame(function() { el.classList.add('show'); });
-  setTimeout(function() { el.classList.remove('show'); setTimeout(function() { el.remove(); }, 400); }, 3000);
+  // Text goes in after the live region exists, so screen readers announce it.
+  requestAnimationFrame(function() { el.textContent = msg; el.classList.add('show'); });
+  setTimeout(function() { el.classList.remove('show'); setTimeout(function() { el.remove(); }, 250); }, 3000);
 }
 
 // --- State ---
@@ -45,7 +46,10 @@ function destroyMap() { if (currentMap) { currentMap.remove(); currentMap = null
 // pills carry the colour. CARTO's keyless Positron tiles were the plan, but they
 // now come back watermarked "API key required".
 function baseMap(id, options) {
-  var map = L.map(id, Object.assign({ attributionControl: false }, options));
+  var motion = prefersReducedMotion()
+    ? { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false }
+    : {};
+  var map = L.map(id, Object.assign({ attributionControl: false }, motion, options));
   // Bottom left, so the corner links at the bottom right never cover it.
   L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(map);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -218,6 +222,48 @@ function listingCard(l) {
   '</a>';
 }
 
+// --- Loading skeletons: the page's shape, pulsing, while data loads ---
+var LOADING_TEXT = '<span class="visually-hidden">Loading…</span>';
+
+function skeletonCards(n) {
+  var card = '<div class="skeleton-card" aria-hidden="true">' +
+    '<span class="skeleton skeleton-media"></span>' +
+    '<span class="skeleton skeleton-line is-sm"></span>' +
+    '<span class="skeleton skeleton-line is-lg"></span>' +
+    '<span class="skeleton skeleton-line is-price"></span>' +
+  '</div>';
+  return LOADING_TEXT + new Array(n + 1).join(card);
+}
+
+function skeletonDetail() {
+  return LOADING_TEXT +
+    '<div class="detail-grid" aria-hidden="true">' +
+      '<div class="detail-gallery"><span class="skeleton skeleton-gallery"></span></div>' +
+      '<div class="buy-box">' +
+        '<span class="skeleton skeleton-line is-sm"></span>' +
+        '<span class="skeleton skeleton-line is-xl"></span>' +
+        '<span class="skeleton skeleton-line is-price"></span>' +
+        '<span class="skeleton skeleton-button"></span>' +
+        '<span class="skeleton skeleton-line is-lg"></span>' +
+        '<span class="skeleton skeleton-line is-md"></span>' +
+      '</div>' +
+    '</div>';
+}
+
+function skeletonProfile() {
+  return LOADING_TEXT +
+    '<div aria-hidden="true">' +
+      '<div class="skeleton-header">' +
+        '<span class="skeleton skeleton-line is-xl"></span>' +
+        '<span class="skeleton skeleton-line is-md"></span>' +
+      '</div>' +
+      '<span class="skeleton skeleton-tabs"></span>' +
+      '<span class="skeleton skeleton-row"></span>' +
+      '<span class="skeleton skeleton-row"></span>' +
+      '<span class="skeleton skeleton-row"></span>' +
+    '</div>';
+}
+
 function categoryOptions(selected) {
   return '<option value="">Select a category</option>' +
     Object.keys(CATEGORIES).map(function(key) {
@@ -229,14 +275,44 @@ function categoryOptions(selected) {
 //       PAGES
 // =====================
 
+// The landing page's picture of the product: a CSS map fragment with price pills
+// and three of the real demo listings floating over it. Decoration only.
+function heroVisual() {
+  function pill(price, left, top, active) {
+    return '<span class="price-pill' + (active ? ' is-active' : '') + '" style="left:' + left + ';top:' + top + '">' + price + '</span>';
+  }
+  function card(mod, src, cat, title, price) {
+    return '<div class="hero-card hero-card--' + mod + '">' +
+      '<img src="' + src + '" alt="" width="400" height="300">' +
+      '<div class="hero-card-body">' +
+        '<span class="hero-card-cat">' + cat + '</span>' +
+        '<p class="hero-card-title">' + title + '</p>' +
+        '<p class="hero-card-price">' + price + '</p>' +
+      '</div>' +
+    '</div>';
+  }
+  return '<div class="hero-visual" aria-hidden="true">' +
+    '<div class="hero-map">' +
+      '<span class="hero-map-water"></span>' +
+      '<span class="hero-map-avenue"></span>' +
+      pill('$85', '50%', '12%') +
+      pill('$320', '45%', '33%', true) +
+      pill('$45', '86%', '57%') +
+      pill('$1,899', '22%', '76%') +
+      pill('$12', '88%', '87%') +
+      '<span class="hero-map-you" style="left:31%;top:62%"></span>' +
+    '</div>' +
+    card('chair', '/images/demo/chair.jpg', 'Home &amp; Garden', 'Mid-Century Modern Accent Chairs (Set of 2)', '$320') +
+    card('plush', '/images/demo/labubu.jpg', 'Other', 'Labubu Plush Collectible', '$45') +
+    card('laptop', '/images/demo/macbook.jpg', 'Electronics', 'MacBook Pro 16&quot; — Like New', '$1,899') +
+  '</div>';
+}
+
 function landingPage() {
   if (state.user) { router.navigate('/browse'); return; }
   render(
     '<div class="page page-full">' +
-      '<div class="hero">' +
-        '<video class="hero-video" playsinline autoplay muted loop>' +
-          '<source src="/videos/nyc.mp4" type="video/mp4">' +
-        '</video>' +
+      '<div class="hero"><div class="hero-inner">' +
         '<div class="hero-content">' +
           '<div class="hero-badge"><span class="hero-badge-dot"></span> Local marketplace</div>' +
           '<h1 class="hero-title">Buy & Sell<br><span class="hero-title-accent">Around You</span></h1>' +
@@ -247,11 +323,8 @@ function landingPage() {
           '</div>' +
           '<button class="btn demo-btn" id="heroDemo">or try a demo account</button>' +
         '</div>' +
-        '<div class="hero-scroll" onclick="document.querySelector(\'.how-section\').scrollIntoView({behavior:\'smooth\'})">' +
-          '<span>Scroll</span>' +
-          '<svg class="hero-scroll-chevron" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>' +
-        '</div>' +
-      '</div>' +
+        heroVisual() +
+      '</div></div>' +
       '<section class="how-section">' +
         '<div class="container">' +
           '<h2>How BarGain Works</h2>' +
@@ -400,7 +473,7 @@ function resultsPage(opts) {
         '<section class="results-list" aria-labelledby="resultsTitle">' +
           '<h1 id="resultsTitle" class="results-title">' + opts.loadingTitle + '</h1>' +
           '<div id="chips" class="chips" role="group" aria-label="Filter by category"></div>' +
-          '<div id="grid" class="listings-grid"><div class="loader"></div></div>' +
+          '<div id="grid" class="listings-grid" aria-busy="true">' + skeletonCards(6) + '</div>' +
         '</section>' +
         '<div class="results-map"><div id="map" class="map-container"></div></div>' +
       '</div>' +
@@ -410,6 +483,7 @@ function resultsPage(opts) {
       try { listings = await opts.load(); }
       catch (err) {
         $('#grid').innerHTML = '<div class="empty"><p>' + opts.errorText + '</p></div>';
+        $('#grid').removeAttribute('aria-busy');
         return;
       }
 
@@ -417,6 +491,7 @@ function resultsPage(opts) {
       var title = $('#resultsTitle');
       title.textContent = opts.title(listings.length);
       grid.innerHTML = listings.length ? listings.map(listingCard).join('') : opts.emptyHtml;
+      grid.removeAttribute('aria-busy');
 
       // Map: one price pill per listing, fitted to wherever the listings are.
       var map = baseMap('map', { scrollWheelZoom: true });
@@ -548,7 +623,7 @@ function galleryHtml(l) {
 function listingDetailPage(params) {
   render(
     '<div class="page">' + navbar() +
-      '<section class="detail-page"><div class="container" id="detail"><div class="loader"></div></div></section>' +
+      '<section class="detail-page"><div class="container" id="detail" aria-busy="true">' + skeletonDetail() + '</div></section>' +
     '</div>',
     async function() {
       try {
@@ -584,6 +659,7 @@ function listingDetailPage(params) {
               '</dl>' +
             '</div>' +
           '</div>';
+        $('#detail').removeAttribute('aria-busy');
 
         if (located) {
           var map = baseMap('detailMap', { scrollWheelZoom: false });
@@ -611,10 +687,15 @@ function listingDetailPage(params) {
         }
       } catch (err) {
         $('#detail').innerHTML = '<div class="empty"><p>Could not load listing.</p></div>';
+        $('#detail').removeAttribute('aria-busy');
       }
     }
   );
 }
+
+var MAX_PHOTOS = 5;
+var DROPZONE_HINT = 'Drag them here or click to choose. Up to 5 images, 5 MB each.';
+var PIN_ICON = '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg>';
 
 var sellPage = requireAuth(function() {
   render(
@@ -622,7 +703,7 @@ var sellPage = requireAuth(function() {
       '<section class="form-page"><div class="container"><div class="card form-card">' +
         '<h1>Create Listing</h1>' +
         '<p class="subtitle">What are you selling today?</p>' +
-        '<div id="locInfo" class="form-location"><strong>Detecting your location...</strong></div>' +
+        '<p id="locInfo" class="form-location" role="status">' + PIN_ICON + '<span><strong>Finding your location…</strong></span></p>' +
         '<form id="sellForm">' +
           '<input type="hidden" name="latitude" id="lat"><input type="hidden" name="longitude" id="lng">' +
           '<div class="form-group"><label class="form-label">Title</label>' +
@@ -637,37 +718,79 @@ var sellPage = requireAuth(function() {
             '<textarea class="form-textarea" name="description" placeholder="Describe your item in detail..." required></textarea></div>' +
           '<div class="form-group"><label class="form-label">Category</label>' +
             '<select class="form-select" name="category" required>' + categoryOptions() + '</select></div>' +
-          '<div class="form-group"><label class="form-label">Images (up to 5)</label>' +
-            '<input class="form-input form-file-input" type="file" name="images" accept="image/*" multiple>' +
-            '<div id="imagePreview" class="image-preview"></div></div>' +
+          '<div class="form-group">' +
+            '<span class="form-label-text">Photos (up to 5)</span>' +
+            '<input class="dropzone-input" type="file" id="images" name="images" accept="image/*" multiple aria-describedby="dropzoneHint">' +
+            '<label for="images" class="dropzone-label" id="dropzone">' +
+              '<svg width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>' +
+              '<span class="dropzone-title">Add photos</span>' +
+              '<span class="dropzone-hint" id="dropzoneHint">' + DROPZONE_HINT + '</span>' +
+            '</label>' +
+            '<div id="imagePreview" class="image-preview"></div>' +
+          '</div>' +
           '<button class="btn btn-coral" type="submit" style="width:100%">Publish Listing</button>' +
         '</form>' +
       '</div></div></section>' +
     '</div>',
-    async function() {
-      var loc = await getLocation();
-      $('#lat').value = loc.lat; $('#lng').value = loc.lng;
-      $('#locInfo').innerHTML = '<strong>Location detected:</strong> ' + loc.lat.toFixed(4) + ', ' + loc.lng.toFixed(4);
-      var fileInput = $('input[name="images"]');
-      fileInput.addEventListener('change', function() {
+    function() {
+      // Handlers go on first. They used to wait for the location, and until then
+      // the form did a plain browser submit. The location arrives in the background.
+      // Held now, not looked up later: the person may have left the page by then.
+      var latInput = $('#lat'), lngInput = $('#lng'), info = $('#locInfo');
+      var locating = getLocation().then(function(loc) {
+        latInput.value = loc.lat; lngInput.value = loc.lng;
+        info.innerHTML = PIN_ICON + (loc.fallback
+          ? '<span><strong>Couldn’t get your location.</strong> The listing will be placed in New York City.</span>'
+          : '<span><strong>Location found:</strong> ' + loc.lat.toFixed(4) + ', ' + loc.lng.toFixed(4) + '</span>');
+        return loc;
+      });
+
+      var fileInput = $('#images');
+      var dropzone = $('#dropzone');
+      var hint = $('#dropzoneHint');
+
+      // Keep image files only, the first five, and show them.
+      function setFiles(list) {
+        var images = Array.from(list).filter(function(f) { return f.type.indexOf('image/') === 0; });
+        var kept = images.slice(0, MAX_PHOTOS);
+        var dt = new DataTransfer();
+        kept.forEach(function(f) { dt.items.add(f); });
+        fileInput.files = dt.files;
+
         var preview = $('#imagePreview');
         preview.innerHTML = '';
-        Array.from(this.files).slice(0, 5).forEach(function(file) {
-          var reader = new FileReader();
-          reader.onload = function(e) {
-            var img = document.createElement('img');
-            img.src = e.target.result;
-            img.style.cssText = 'width:80px;height:80px;object-fit:cover;border:1px solid #E5E0DA;border-radius:8px';
-            preview.appendChild(img);
-          };
-          reader.readAsDataURL(file);
+        kept.forEach(function(file) {
+          var img = document.createElement('img');
+          img.className = 'preview-thumb';
+          img.alt = '';
+          img.src = URL.createObjectURL(file);
+          img.onload = function() { URL.revokeObjectURL(img.src); };
+          preview.appendChild(img);
         });
+        hint.textContent = kept.length
+          ? kept.length + ' of ' + MAX_PHOTOS + ' photos added' + (images.length > MAX_PHOTOS ? ' (only the first 5 are kept)' : '') + '.'
+          : DROPZONE_HINT;
+      }
+
+      fileInput.addEventListener('change', function() { setFiles(fileInput.files); });
+      ['dragenter', 'dragover'].forEach(function(type) {
+        dropzone.addEventListener(type, function(e) { e.preventDefault(); dropzone.classList.add('is-dragover'); });
       });
+      dropzone.addEventListener('dragleave', function(e) {
+        if (!dropzone.contains(e.relatedTarget)) dropzone.classList.remove('is-dragover');
+      });
+      dropzone.addEventListener('drop', function(e) {
+        e.preventDefault();
+        dropzone.classList.remove('is-dragover');
+        setFiles(e.dataTransfer.files);
+      });
+
       $('#sellForm').addEventListener('submit', async function(e) {
         e.preventDefault();
         var btn = this.querySelector('button[type="submit"]');
         btn.textContent = 'Publishing...'; btn.disabled = true;
         try {
+          await locating;
           var fd = new FormData();
           fd.append('title', this.title.value);
           fd.append('price', this.price.value);
@@ -676,7 +799,7 @@ var sellPage = requireAuth(function() {
           fd.append('category', this.category.value);
           fd.append('latitude', this.latitude.value);
           fd.append('longitude', this.longitude.value);
-          Array.from(fileInput.files).slice(0, 5).forEach(function(f) { fd.append('images', f); });
+          Array.from(fileInput.files).forEach(function(f) { fd.append('images', f); });
           await API.createListing(fd);
           showToast('Listing published!');
           router.navigate('/browse');
@@ -745,7 +868,7 @@ var editPage = requireAuth(function(params) {
 var profilePage = requireAuth(function() {
   render(
     '<div class="page">' + navbar('profile') +
-      '<div class="container profile-page" id="profileContent"><div class="loader"></div></div>' +
+      '<div class="container profile-page" id="profileContent" aria-busy="true">' + skeletonProfile() + '</div>' +
     '</div>',
     async function() {
       try {
@@ -790,6 +913,7 @@ var profilePage = requireAuth(function() {
                   }).join('')) +
             '</div>' +
           '</div>';
+        $('#profileContent').removeAttribute('aria-busy');
 
         // Logout
         $('#logoutBtn').addEventListener('click', async function() {
@@ -826,6 +950,7 @@ var profilePage = requireAuth(function() {
         });
       } catch (err) {
         $('#profileContent').innerHTML = '<div class="empty"><p>Could not load profile.</p></div>';
+        $('#profileContent').removeAttribute('aria-busy');
       }
     }
   );

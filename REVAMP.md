@@ -16,36 +16,50 @@ BarGain was rebuilt from a 2016 Express/EJS/MongoDB app into a modern single-pag
 - **Frontend**: Vanilla HTML/CSS/JS SPA with hash-based routing, served as static files by Express
 - **Backend**: Express 4 JSON REST API (`/api/*` endpoints)
 - **Database**: MongoDB 6.x via MongoDB Atlas (free tier), connection pooling
-- **Maps**: Leaflet + OpenStreetMap/CARTO dark tiles (no API key needed)
+- **Maps**: Leaflet + OpenStreetMap tiles, muted to grey in CSS (no API key needed)
 - **Geolocation**: Browser-native `navigator.geolocation` (replaced server-side Google API)
 - **Deployment**: Render Web Service (auto-deploy on push to master)
 
 ## Design System
 
-### Aesthetic Direction: Art Deco Luxury
-The redesign uses an art deco-inspired visual language — the gold-on-navy palette already had that DNA. The design leans into geometric corner brackets, diamond separators, dramatic typography scale, and a film grain texture overlay.
+### Direction: warm, quiet marketplace
+Sand background, charcoal text, one coral accent. The photos and the prices carry the colour; everything else stays calm. The live tokens are in `:root` at the top of `public/css/styles.css`.
 
 ### Typography
-- **Display**: Playfair Display (900/700) — elegant serif for headings, prices, and the hero
-- **Body**: Outfit (300-700) — geometric sans-serif for body text, labels, and UI elements
+- **Display**: Sora (600–800) for headings, card titles and prices. Large headings run tight: `letter-spacing: -0.04em` to `-0.045em`.
+- **Body**: Outfit (300–700) for text, labels and controls.
 
-### Color Palette
-| Token         | Value                        | Usage                    |
-|---------------|------------------------------|--------------------------|
-| `--navy-deep` | `#0d0f1a`                    | Body background          |
-| `--navy-card` | `#171a30`                    | Card backgrounds         |
-| `--navy`      | `#22264b`                    | Original brand navy      |
-| `--gold`      | `#e6cf8b`                    | Primary accent, CTAs     |
-| `--rose`      | `#b56969`                    | Secondary accent, errors |
-| `--text`      | `#e8edf3`                    | Primary text             |
-| `--text-muted`| `#7a7f94`                    | Secondary text           |
+### Colour tokens
+| Token | Value | Usage |
+|---|---|---|
+| `--sand` | `#FAF8F5` | Page background |
+| `--sand-dark` | `#F0EDE8` | Image wells, skeletons, nav hover |
+| `--white` | `#FFFFFF` | Cards, inputs, the buy box |
+| `--coral` | `#E8613C` | Primary button, prices, active states |
+| `--coral-hover` | `#D4522F` | Primary button hover, link hover |
+| `--charcoal` | `#2D2A26` | Text, focus ring, outline-button hover |
+| `--charcoal-light` | `#4A4641` | Secondary text, nav links |
+| `--slate` | `#7A756E` | Labels, categories, hints |
+| `--border` | `#E5E0DA` | 1px borders |
+| `--border-light` | `#EFECE8` | Dividers |
 
-### Key Visual Elements
-- **Corner brackets** on cards (CSS `::before`/`::after`) — art deco framing
-- **Diamond separators** — gold lines with a centered diamond glyph
-- **Film grain overlay** — SVG feTurbulence noise at 2.2% opacity
-- **Conic gradient sunburst** — hero background pattern radiating from below center
-- **Dark map tiles** — CARTO dark_all tiles match the overall palette
+### The four rules
+1. **Coral is rationed.** Only on the primary button, prices, active states (selected chip, active price pill, selected thumbnail) and small marks such as the step icons. No coral background washes anywhere.
+2. **One shadow, for things that float.** `--shadow-float: 0 10px 30px rgba(45,42,38,0.08), 0 1px 3px rgba(45,42,38,0.05)` on the toast, map popups, the sticky buy box, the open mobile menu and the corner links. Everything else is flat with a 1px border. Nothing lifts on hover.
+3. **Hover only where there is a mouse, and always mirrored on focus.** Every hover effect sits in one `@media (hover: hover) and (pointer: fine)` block, and each has the same look on `:focus-visible`. Touch screens never get a stuck hover.
+4. **One focus ring.** `:focus-visible { outline: 2px solid var(--charcoal); outline-offset: 2px; }`, charcoal so it shows on coral buttons and on the grey map. Form fields draw their own: coral border plus `0 0 0 3px rgba(232,97,60,0.22)`.
+
+### Key patterns
+- **Split map (browse and search).** At 1024px and wider the results sit in a list column with a sticky map on the right (40%); below that the map stacks above the list. A count heading and category chips sit over the grid.
+- **Price pills.** Map markers are `L.divIcon`s with a 0×0 icon and a pill centred on the point by CSS. Hovering or focusing a card lights its pill coral; clicking a pill marks and scrolls to its card.
+- **Muted map tiles.** OpenStreetMap tiles with `filter: grayscale(1) contrast(0.68) brightness(1.14)` (`.map-tiles`), so the pills carry the colour. CARTO's Positron tiles were the plan, but CARTO now returns "API key required" tiles without a key.
+- **Listing page.** Large 4:3 gallery with thumbnails, beside a buy box that sticks only when the window is at least 800px tall (a sticky box taller than the window would hide its own bottom).
+- **Skeletons, not spinners,** on browse, search, the listing page and the profile, with `aria-busy` and hidden "Loading…" text.
+- **Photo dropzone** on the sell form: the real file input stays focusable; its label is the drop target.
+- **Landing hero.** Two columns at 1024px and wider: the pitch on the left, a CSS-only map fragment with real demo listings floating over it on the right, sized in container query units so it scales down to phones.
+
+### Motion
+Short entrance fades only. Under `prefers-reduced-motion: reduce`, animations and transitions drop to ~0, smooth scrolling turns off, skeletons stop pulsing, and Leaflet's zoom, fade and marker animations are switched off.
 
 ## Technical Tradeoffs
 
@@ -60,7 +74,7 @@ Chose vanilla JS over React/Vue because:
 Switched from Google Maps to Leaflet + OpenStreetMap because:
 - No API key required (the old Google key was hardcoded in source)
 - Free with no usage limits
-- CARTO dark tiles fit the design aesthetic
+- OSM tiles greyed in CSS keep the map quiet so the price pills stand out
 - Shows breadth of mapping library experience (Google Maps on other projects)
 
 ### Hash Routing vs History API
