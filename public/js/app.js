@@ -108,7 +108,7 @@ Router.prototype._match = function(pattern, path) {
 // --- Corner Links ---
 var cornerLinksHtml =
   '<div class="corner-links">' +
-    '<a href="https://alextong.me/" target="_blank" rel="noopener" title="Home">' +
+    '<a href="https://alextong.me/?utm_source=github&amp;utm_medium=bio&amp;utm_campaign=evergreen&amp;utm_content=footer" target="_blank" rel="noopener" title="Home">' +
       '<img src="/images/count_circle.png" alt="Home" width="28" height="28">' +
     '</a>' +
     '<a href="https://github.com/alextongme/" target="_blank" rel="noopener" title="GitHub">' +
