@@ -36,10 +36,12 @@ function createMap(id, listings, center, zoom) {
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '\u00a9 <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom: 19,
   }).addTo(map);
+  // On narrow maps, keep popups narrow enough to sit clear of the zoom buttons.
+  var popupOptions = { maxWidth: Math.min(300, map.getSize().x - 115), autoPanPaddingTopLeft: L.point(60, 10) };
   (listings || []).forEach(function(l) {
     if (l.latitude && l.longitude) {
       L.marker([+l.latitude, +l.longitude]).addTo(map)
-        .bindPopup('<strong>' + escapeHtml(l.title) + '</strong><br>$' + escapeHtml(String(l.price)) + '<br><a href="#/listing/' + l._id + '">View Details</a>');
+        .bindPopup('<strong>' + escapeHtml(l.title) + '</strong><br>$' + escapeHtml(String(l.price)) + '<br><a href="#/listing/' + l._id + '">View Details</a>', popupOptions);
     }
   });
   currentMap = map;
@@ -136,7 +138,7 @@ function navbar(active) {
   var u = state.user;
   return '<nav class="nav">' +
     '<a href="#/" class="nav-logo">BarGain</a>' +
-    '<button class="nav-toggle" onclick="document.querySelector(\'.nav\').classList.toggle(\'open\')">' +
+    '<button class="nav-toggle" aria-label="Menu" onclick="document.querySelector(\'.nav\').classList.toggle(\'open\')">' +
       '<span></span><span></span><span></span>' +
     '</button>' +
     '<ul class="nav-links">' +
@@ -565,7 +567,7 @@ var editPage = requireAuth(function(params) {
               '<textarea class="form-textarea" name="description" required>' + escapeHtml(l.description) + '</textarea></div>' +
             '<div class="form-group"><label class="form-label">Category</label>' +
               '<select class="form-select" name="category" required>' + categoryOptions(l.category) + '</select></div>' +
-            '<div style="display:flex;gap:0.75rem">' +
+            '<div class="form-actions">' +
               '<button class="btn btn-coral" type="submit" style="flex:1">Update Listing</button>' +
               '<a href="#/profile" class="btn btn-outline">Cancel</a>' +
             '</div>' +
@@ -596,7 +598,7 @@ var editPage = requireAuth(function(params) {
 var profilePage = requireAuth(function() {
   render(
     '<div class="page">' + navbar('profile') +
-      '<div class="container" id="profileContent"><div class="loader"></div></div>' +
+      '<div class="container profile-page" id="profileContent"><div class="loader"></div></div>' +
     '</div>',
     async function() {
       try {
