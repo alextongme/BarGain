@@ -5,8 +5,11 @@ process.env.NODE_ENV = 'test'; // session cookie is HTTPS-only in production
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
 const { ObjectId } = require('mongodb');
 const app = require('../server');
+const { UPLOADS_DIR } = require('../lib/sandbox');
 
 let server;
 let base;
@@ -28,11 +31,12 @@ function client() {
   return async function request(method, path, body) {
     const headers = {};
     if (cookie) headers.cookie = cookie;
-    if (body !== undefined) headers['content-type'] = 'application/json';
+    const isForm = body instanceof FormData;
+    if (body !== undefined && !isForm) headers['content-type'] = 'application/json';
     const res = await fetch(base + path, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || isForm ? body : JSON.stringify(body),
     });
     const setCookie = res.headers.get('set-cookie');
     if (setCookie) cookie = setCookie.split(';')[0];
@@ -143,11 +147,36 @@ test('logout ends the session', async () => {
   assert.equal((await request('GET', '/api/me')).status, 401);
 });
 
-test('demo login signs in as the demo user', async () => {
+test('demo login signs in to a private copy of the demo user', async () => {
   const request = client();
 
   assert.equal((await request('POST', '/api/auth/demo')).status, 200);
-  assert.equal((await request('GET', '/api/me')).body.username, 'demo');
+  const me = (await request('GET', '/api/me')).body;
+  assert.match(me.username, /^demo-[0-9a-f]{6}$/);
+
+  // The copy owns its own copies of the demo listings.
+  const profile = (await request('GET', '/api/profile')).body;
+  assert.equal(profile.listings.length, 3);
+  assert.ok(profile.listings.every(l => l.username === me.username));
+});
+
+test('signing in to the demo account with its password also gives a copy', async () => {
+  const request = client();
+  const login = await request('POST', '/api/auth/login', { username: 'demo', password: 'demo' });
+
+  assert.equal(login.status, 200);
+  assert.match(login.body.username, /^demo-[0-9a-f]{6}$/);
+});
+
+test('after a demo sign-in, no listing shows up twice', async () => {
+  const request = client();
+  await request('POST', '/api/auth/demo');
+
+  const titles = (await request('GET', '/api/listings')).body.map(l => l.title);
+  assert.equal(new Set(titles).size, titles.length);
+
+  const anonymous = (await client()('GET', '/api/listings')).body;
+  assert.equal(titles.length, anonymous.length);
 });
 
 // --- Listings: writes ---
@@ -180,7 +209,7 @@ test('only the seller can edit a listing', async () => {
   const edit = { title: 'Road bike (sold)', price: 200, quantity: 1, description: '', category: 'other' };
 
   assert.equal((await other.request('PUT', `/api/listings/${id}`, edit)).status, 404);
-  assert.equal((await client()('GET', `/api/listings/${id}`)).body.title, 'Road bike');
+  assert.equal((await seller.request('GET', `/api/listings/${id}`)).body.title, 'Road bike');
 
   const updated = await seller.request('PUT', `/api/listings/${id}`, edit);
   assert.equal(updated.status, 200);
@@ -194,41 +223,119 @@ test('only the seller can delete a listing', async () => {
   const id = await createListing(seller.request);
 
   await other.request('DELETE', `/api/listings/${id}`);
-  assert.equal((await client()('GET', `/api/listings/${id}`)).status, 200);
+  assert.equal((await seller.request('GET', `/api/listings/${id}`)).status, 200);
 
   await seller.request('DELETE', `/api/listings/${id}`);
-  assert.equal((await client()('GET', `/api/listings/${id}`)).status, 404);
+  assert.equal((await seller.request('GET', `/api/listings/${id}`)).status, 404);
+});
+
+// --- Sandboxes: what one visitor writes, nobody else sees ---
+
+test('a visitor\'s listing is invisible to other visitors and to anonymous ones', async () => {
+  const a = await signedInUser();
+  const b = await signedInUser();
+  const id = await createListing(a.request, { title: 'Zebra-striped kayak' });
+
+  for (const request of [b.request, client()]) {
+    assert.equal((await request('GET', `/api/listings/${id}`)).status, 404);
+    assert.ok(!(await request('GET', '/api/listings')).body.some(l => l._id === id));
+    assert.deepEqual((await request('GET', '/api/listings/search?q=zebra')).body, []);
+  }
+  assert.equal((await a.request('GET', '/api/listings/search?q=zebra')).body.length, 1);
+});
+
+test('seed listings cannot be edited or deleted, even from a demo copy', async () => {
+  const request = client();
+  await request('POST', '/api/auth/demo');
+  const seed = (await client()('GET', '/api/listings')).body.find(l => l.username === 'maya_r');
+  const edit = { title: 'Changed', price: 1, quantity: 1, description: '', category: 'other' };
+
+  assert.equal((await request('PUT', `/api/listings/${seed._id}`, edit)).status, 404);
+  await request('DELETE', `/api/listings/${seed._id}`);
+  assert.equal((await client()('GET', `/api/listings/${seed._id}`)).body.title, seed.title);
+});
+
+test('editing and deleting a demo copy changes nothing for anyone else', async () => {
+  const request = client();
+  await request('POST', '/api/auth/demo');
+  const [first, second] = (await request('GET', '/api/profile')).body.listings;
+  const edit = { title: 'Edited by a visitor', price: 1, quantity: 1, description: '', category: 'other' };
+
+  assert.equal((await request('PUT', `/api/listings/${first._id}`, edit)).status, 200);
+  assert.equal((await request('DELETE', `/api/listings/${second._id}`)).status, 204);
+
+  const mine = (await request('GET', '/api/listings')).body.map(l => l.title);
+  assert.ok(mine.includes('Edited by a visitor'));
+  assert.ok(!mine.includes(second.title));
+
+  const everyone = (await client()('GET', '/api/listings')).body.map(l => l.title);
+  assert.ok(!everyone.includes('Edited by a visitor'));
+  assert.ok(everyone.includes(first.title));
+  assert.ok(everyone.includes(second.title));
+});
+
+test('an uploaded photo is served only to the visitor who uploaded it', async () => {
+  const a = await signedInUser();
+  const b = await signedInUser();
+  const form = new FormData();
+  form.append('title', 'Lamp with photo');
+  form.append('price', '20');
+  form.append('images', new Blob(['not really a png'], { type: 'image/png' }), 'lamp.png');
+
+  const created = await a.request('POST', '/api/listings', form);
+  assert.equal(created.status, 201);
+  const [image] = (await a.request('GET', `/api/listings/${created.body._id}`)).body.images;
+  assert.match(image, /^\/uploads\//);
+
+  try {
+    assert.equal((await a.request('GET', image)).status, 200);
+    assert.equal((await b.request('GET', image)).status, 404);
+    assert.equal((await client()('GET', image)).status, 404);
+    // Not reachable through the public folder either.
+    assert.equal(fs.existsSync(path.join(__dirname, '..', 'public', image)), false);
+  } finally {
+    fs.rmSync(path.join(UPLOADS_DIR, path.basename(image)), { force: true });
+  }
 });
 
 // --- Profile and favorites ---
 
 test('profile lists the user\'s own listings and favorites', async () => {
+  const user = await signedInUser();
+  const id = await createListing(user.request);
+  const seed = (await client()('GET', '/api/listings')).body.find(l => l.username === 'maya_r');
+
+  // Favoriting twice must not list the item twice.
+  assert.equal((await user.request('POST', `/api/favorites/${id}`)).status, 204);
+  assert.equal((await user.request('POST', `/api/favorites/${id}`)).status, 204);
+  assert.equal((await user.request('POST', `/api/favorites/${seed._id}`)).status, 204);
+
+  const profile = (await user.request('GET', '/api/profile')).body;
+  assert.deepEqual(profile.listings.map(l => l._id), [id]);
+  assert.deepEqual(profile.favorites.map(l => l._id).sort(), [id, seed._id].sort());
+  assert.deepEqual(profile.favorites.find(l => l._id === id).favoriteUsers, [user.username]);
+
+  // A seed listing's watchers stay as seeded for everyone else.
+  const after = (await client()('GET', `/api/listings/${seed._id}`)).body;
+  assert.deepEqual(after.favoriteUsers, seed.favoriteUsers);
+});
+
+test('another visitor\'s listing cannot be favorited', async () => {
   const seller = await signedInUser();
   const buyer = await signedInUser();
   const id = await createListing(seller.request);
 
-  // Favoriting twice must not list the item twice.
-  assert.equal((await buyer.request('POST', `/api/favorites/${id}`)).status, 204);
-  assert.equal((await buyer.request('POST', `/api/favorites/${id}`)).status, 204);
-
-  const buyerProfile = (await buyer.request('GET', '/api/profile')).body;
-  assert.deepEqual(buyerProfile.favorites.map(l => l._id), [id]);
-  assert.deepEqual(buyerProfile.listings, []);
-  assert.deepEqual(buyerProfile.favorites[0].favoriteUsers, [buyer.username]);
-
-  const sellerProfile = (await seller.request('GET', '/api/profile')).body;
-  assert.deepEqual(sellerProfile.listings.map(l => l._id), [id]);
-  assert.deepEqual(sellerProfile.favorites, []);
+  assert.equal((await buyer.request('POST', `/api/favorites/${id}`)).status, 404);
+  assert.deepEqual((await seller.request('GET', `/api/listings/${id}`)).body.favoriteUsers, []);
 });
 
 test('removing a favorite takes it off the profile and the listing', async () => {
-  const seller = await signedInUser();
-  const buyer = await signedInUser();
-  const id = await createListing(seller.request);
-  await buyer.request('POST', `/api/favorites/${id}`);
+  const user = await signedInUser();
+  const id = await createListing(user.request);
+  await user.request('POST', `/api/favorites/${id}`);
 
-  assert.equal((await buyer.request('DELETE', `/api/favorites/${id}`)).status, 204);
+  assert.equal((await user.request('DELETE', `/api/favorites/${id}`)).status, 204);
 
-  assert.deepEqual((await buyer.request('GET', '/api/profile')).body.favorites, []);
-  assert.deepEqual((await client()('GET', `/api/listings/${id}`)).body.favoriteUsers, []);
+  assert.deepEqual((await user.request('GET', '/api/profile')).body.favorites, []);
+  assert.deepEqual((await user.request('GET', `/api/listings/${id}`)).body.favoriteUsers, []);
 });

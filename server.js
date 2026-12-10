@@ -5,6 +5,8 @@ const bodyParser = require('body-parser');
 const session = require('express-session');
 const cookieParser = require('cookie-parser');
 const apiRouter = require('./routes/api');
+const { getDB } = require('./lib/dbConnect');
+const { UPLOADS_DIR } = require('./lib/sandbox');
 
 const app = express();
 
@@ -29,6 +31,21 @@ app.use(session({
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/api', apiRouter);
+
+// A visitor's photos are private to their sandbox, like their listings.
+app.get('/uploads/:file', async (req, res) => {
+  try {
+    const db = await getDB();
+    const owner = req.session.sandbox && await db.collection('listings').findOne({
+      sandbox: req.session.sandbox,
+      images: '/uploads/' + req.params.file,
+    });
+    if (!owner) return res.status(404).end();
+    res.sendFile(path.join(UPLOADS_DIR, path.basename(req.params.file)));
+  } catch (err) {
+    res.status(500).end();
+  }
+});
 
 // SPA fallback
 app.get('*', (req, res) => {
