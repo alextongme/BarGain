@@ -1012,7 +1012,7 @@ var profilePage = requireAuth(function() {
                 : listings.map(function(l) {
                     return '<div class="profile-listing-card"><div class="profile-listing-info">' +
                       '<h3>' + escapeHtml(l.title) + '</h3>' +
-                      '<p class="price">$' + l.price + '</p>' +
+                      '<p class="price">' + escapeHtml(formatPrice(l.price)) + '</p>' +
                       '<p>' + escapeHtml(CATEGORIES[l.category] || l.category) + ' &middot; ' + (l.favoriteUsers ? l.favoriteUsers.length : 0) + ' watching</p>' +
                     '</div><div class="profile-listing-actions">' +
                       '<a href="#/edit/' + l._id + '" class="btn btn-outline btn-sm">Edit</a>' +
@@ -1027,7 +1027,7 @@ var profilePage = requireAuth(function() {
                     var isObj = typeof f === 'object' && f;
                     return '<div class="profile-listing-card"><div class="profile-listing-info">' +
                       '<h3>' + (isObj ? escapeHtml(f.title) : escapeHtml(String(f))) + '</h3>' +
-                      (isObj && f.price ? '<p class="price">$' + f.price + '</p>' : '') +
+                      (isObj && f.price ? '<p class="price">' + escapeHtml(formatPrice(f.price)) + '</p>' : '') +
                     '</div><div class="profile-listing-actions">' +
                       (isObj && f._id ? '<a href="#/listing/' + f._id + '" class="btn btn-outline btn-sm">View</a>' : '') +
                       '<button class="btn btn-danger" data-unfav="' + (isObj ? f._id : f) + '">Remove</button>' +
