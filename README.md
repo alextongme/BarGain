@@ -8,7 +8,7 @@ Click the **or try a demo account** button to sign in as the demo user, browse t
 
 The listings are sample data: seven made-up sellers around New York, with photos from [Unsplash](https://unsplash.com).
 
-![BarGain's browse page: a map with a marker for each listing, above the listing cards](./docs/screenshot.jpg)
+![BarGain's browse page: listing cards on the left, and on the right a map with each listing's price on it](./docs/screenshot.jpg)
 
 ## Introduction
 ![alt text](wireframes/bargain.png)
