@@ -115,6 +115,11 @@ var PILL_W = 70;
 var PILL_H = 30;
 var GROUP_MAX_ZOOM = 16;
 
+// Once the person's location is known, the results map zooms to them and the
+// few listings nearest them, if any are within this distance.
+var NEAR_METERS = 5000;
+var NEAR_COUNT = 6;
+
 // Several listings too close to tell apart at this zoom: one pill with the
 // lowest price and how many more there are. It sits on the first listing's
 // spot, the one the others were measured from, so it clears every other pill.
@@ -661,14 +666,32 @@ function resultsPage(opts) {
       regroup();
       map.on('zoomend', regroup);
 
+      // Any move from here on is the person's (a drag, a zoom, a pill or a
+      // category), and the location fix must not undo it.
+      var moved = false;
+      map.on('movestart', function() { moved = true; });
+
       // Location never blocks the first paint. When it does arrive, show it,
-      // and centre on it if there is nothing else to look at.
+      // and zoom in on the listings nearest it. Someone far from every listing
+      // keeps the full view rather than an empty map.
       getLocation().then(function(loc) {
         if (loc.fallback || currentMap !== map) return;
         L.circleMarker([loc.lat, loc.lng], {
           radius: 6, weight: 2, color: '#FFFFFF', fillColor: '#2F6BF0', fillOpacity: 1, interactive: false,
         }).addTo(map);
-        if (!shownIds().length) map.setView([loc.lat, loc.lng], 12);
+        if (!shownIds().length) { map.setView([loc.lat, loc.lng], 12); return; }
+        if (moved) return;
+        var here = L.latLng(loc.lat, loc.lng);
+        var near = shownMarkers()
+          .map(function(m) { return m.getLatLng(); })
+          .filter(function(ll) { return here.distanceTo(ll) < NEAR_METERS; })
+          .sort(function(a, b) { return here.distanceTo(a) - here.distanceTo(b); })
+          .slice(0, NEAR_COUNT);
+        if (!near.length) return;
+        var split = window.matchMedia('(min-width: 1024px)').matches;
+        map.fitBounds(L.latLngBounds([here].concat(near)), {
+          paddingTopLeft: [40, 40], paddingBottomRight: [40, split ? 88 : 24], maxZoom: 15,
+        });
       });
 
       // A listing's pill is its own, or the merged pill it is inside.
@@ -939,7 +962,7 @@ var sellPage = requireAuth(function() {
       var locating = getLocation().then(function(loc) {
         latInput.value = loc.lat; lngInput.value = loc.lng;
         info.innerHTML = PIN_ICON + (loc.fallback
-          ? '<span><strong>Couldn’t get your location.</strong> The listing will be placed in New York City.</span>'
+          ? '<span><strong>Couldn’t get your location.</strong> The listing will be placed in New York City. To place it where you are, allow location for this site in your browser’s settings.</span>'
           : '<span><strong>Location found:</strong> ' + loc.lat.toFixed(4) + ', ' + loc.lng.toFixed(4) + '</span>');
         return loc;
       });
