@@ -1437,12 +1437,8 @@ h3 { font-size: 1.05rem; }
   justify-content: center;
   width: 40px;
   height: 40px;
-  background: var(--white);
-  border: 1px solid var(--border);
-  border-radius: 50%;
   color: var(--ink-light);
-  box-shadow: var(--shadow-float);
-  transition: color 0.2s var(--ease), border-color 0.2s var(--ease);
+  transition: color 0.2s var(--ease);
 }
 .corner-links img {
   width: 28px;
@@ -1529,7 +1525,7 @@ a:focus-visible { color: var(--pink-hover); }
 .btn-danger:focus-visible { background: #FDF0F0; border-color: #C0392B; color: #C0392B; }
 .demo-btn:focus-visible { color: var(--ink); text-decoration-color: currentColor; }
 .profile-tab:focus-visible { color: var(--ink); }
-.corner-links a:focus-visible { color: var(--ink); border-color: var(--ink-light); }
+.corner-links a:focus-visible { color: var(--ink); }
 .dropzone-input:focus-visible + .dropzone-label { border-color: var(--ink-light); background: var(--white); }
 .gallery-thumb:focus-visible { opacity: 1; }
 
@@ -1550,7 +1546,7 @@ a:focus-visible { color: var(--pink-hover); }
   .btn-danger:hover { background: #FDF0F0; border-color: #C0392B; color: #C0392B; }
   .demo-btn:not(:disabled):hover { color: var(--ink); text-decoration-color: currentColor; }
   .profile-tab:hover { color: var(--ink); }
-  .corner-links a:hover { color: var(--ink); border-color: var(--ink-light); }
+  .corner-links a:hover { color: var(--ink); }
   .dropzone-label:hover { border-color: var(--ink-light); background: var(--white); }
   .gallery-thumb:hover { opacity: 1; }
   ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
