@@ -8,7 +8,7 @@
 
 ![BarGain's browse page: listing cards with photos and prices on the left, and on the right a map of New York with each listing's price on it](./docs/browse.jpg)
 
-Click **or try a demo account** to sign in as the demo user, browse the map and post or edit listings. It runs on Render's free plan, so the first load after a quiet spell takes about half a minute while the server wakes up. The listings are sample data: seven made-up sellers around New York, with photos from [Unsplash](https://unsplash.com).
+Click **or try a demo account** to sign in as the demo user, browse the map and post or edit listings. It runs on Render's free plan, so the first load after a quiet spell takes about half a minute while the server wakes up. The listings are sample data: seven made-up sellers around New York. Each has a gallery of real for-sale photos from [Flickr](https://www.flickr.com), shared under Creative Commons licenses and resized; every photo is credited under it on the listing page.
 
 ## What it does
 

@@ -117,13 +117,13 @@ test('a low offer is declined with a counter; accepting the counter agrees the p
   const start = await request('POST', `/api/listings/${listing._id}/messages`, { body: 'Hi' });
   const id = start.body._id;
 
-  const low = await request('POST', `/api/conversations/${id}/offers`, { amount: 1000 });
+  const low = await request('POST', `/api/conversations/${id}/offers`, { amount: 200 });
   assert.equal(low.status, 200);
   const counter = last(low.body);
   assert.equal(counter.kind, 'offer');
   assert.equal(counter.mine, false);
   assert.equal(counter.status, 'pending');
-  assert.ok(counter.amount > 1000 && counter.amount < listing.price);
+  assert.ok(counter.amount > 200 && counter.amount < listing.price);
   assert.equal(low.body.agreedPrice, null);
 
   const accepted = await request('POST', `/api/conversations/${id}/offers/${counter._id}/accept`);
@@ -183,7 +183,7 @@ test('as the seller, accepting a buyer\'s offer agrees the price and the buyer p
   assert.equal((await request('GET', '/api/conversations/unread')).body.count, 0);
 
   const accepted = await request('POST', `/api/conversations/${priya._id}/offers/${offer._id}/accept`);
-  assert.equal(accepted.body.agreedPrice, 1700);
+  assert.equal(accepted.body.agreedPrice, 400);
   assert.equal(accepted.body.paymentMethod, 'venmo');
 });
 
@@ -191,9 +191,9 @@ test('as the seller, a price the buyer accepts is followed by the buyer picking 
   const { request } = await demoUser();
   const priya = (await request('GET', '/api/conversations')).body.find(c => c.otherName === 'Priya K.');
 
-  // $1,750 is under the 95% of $1,899 a sample buyer pays, so Priya takes it.
-  const offered = await request('POST', `/api/conversations/${priya._id}/offers`, { amount: 1750 });
-  assert.equal(offered.body.agreedPrice, 1750);
+  // $425 is under the 95% of $450 a sample buyer pays, so Priya takes it.
+  const offered = await request('POST', `/api/conversations/${priya._id}/offers`, { amount: 425 });
+  assert.equal(offered.body.agreedPrice, 425);
   assert.equal(offered.body.paymentMethod, 'venmo');
   assert.equal(last(offered.body).kind, 'payment');
   assert.equal(last(offered.body).mine, false);

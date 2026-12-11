@@ -884,7 +884,8 @@ h3 { font-size: 1.05rem; }
   overflow: hidden;
   background: var(--paper-dark);
 }
-.gallery-main img { width: 100%; height: 100%; object-fit: cover; }
+/* Whole photo, like a listing on eBay: a tall shot of a guitar keeps its head and tail. */
+.gallery-main img { width: 100%; height: 100%; object-fit: contain; }
 .gallery-empty {
   display: flex;
   flex-direction: column;
@@ -918,6 +919,13 @@ h3 { font-size: 1.05rem; }
 .gallery-thumb img { width: 100%; height: 100%; object-fit: cover; }
 /* Selected = pink edge (border + 1px ring), so the ink focus outline still shows around it. */
 .gallery-thumb[aria-pressed="true"] { opacity: 1; border-color: var(--pink); box-shadow: 0 0 0 1px var(--pink); }
+
+.gallery-credit {
+  margin-top: 0.4rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.gallery-credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 
 .buy-box {
   background: var(--white);

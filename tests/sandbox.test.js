@@ -35,7 +35,7 @@ test('resetSharedDataOnce rebuilds the seed once, then leaves it alone', async (
   // and a demo listing renamed through the shared demo login.
   await db.collection('users').insertOne({ username: 'visitor', password: 'x' });
   await db.collection('listings').insertOne({ sellerId: String(demo._id), username: 'demo', title: 'Something rude' });
-  await db.collection('listings').updateOne({ title: 'Labubu Plush Collectible' }, { $set: { title: 'Also rude' } });
+  await db.collection('listings').updateOne({ title: 'Korilakkuma Plush Collectible' }, { $set: { title: 'Also rude' } });
 
   const boot = async () => {
     await resetSharedDataOnce(db);
@@ -46,7 +46,7 @@ test('resetSharedDataOnce rebuilds the seed once, then leaves it alone', async (
 
   const titles = (await db.collection('listings').find({}).toArray()).map(l => l.title);
   assert.equal(titles.length, seedCount);
-  assert.ok(titles.includes('Labubu Plush Collectible'));
+  assert.ok(titles.includes('Korilakkuma Plush Collectible'));
   assert.ok(!titles.includes('Something rude') && !titles.includes('Also rude'));
   assert.equal(await db.collection('users').findOne({ username: 'visitor' }), null);
 

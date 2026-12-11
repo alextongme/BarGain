@@ -27,7 +27,7 @@ test('adds six sellers with four listings each, all with a photo and a New York 
   for (const listing of seeded) {
     assert.ok(CATEGORIES.includes(listing.category), listing.title);
     assert.equal(typeof listing.price, 'number');
-    assert.match(listing.images[0], /^https:\/\/images\.unsplash\.com\/photo-/);
+    assert.match(listing.images[0], /^\/images\/listings\/.+\.jpg$/);
     assert.ok(listing.latitude > 40.6 && listing.latitude < 40.9, listing.title);
     assert.ok(listing.longitude > -74.1 && listing.longitude < -73.8, listing.title);
     assert.ok(!listing.favoriteUsers.includes(listing.username), 'sellers do not watch their own listings');
