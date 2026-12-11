@@ -1,0 +1,199 @@
+// HTTP tests for messaging, agreed prices and the (pretend) ways to pay, run
+// against the in-memory store like api.test.js.
+delete process.env.MONGODB_URI;
+process.env.NODE_ENV = 'test';
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const app = require('../server');
+
+let server;
+let base;
+
+before(async () => {
+  server = app.listen(0);
+  await new Promise(resolve => server.once('listening', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(() => {
+  server.close();
+  server.closeAllConnections();
+});
+
+function client() {
+  let cookie = '';
+  return async function request(method, path, body) {
+    const headers = {};
+    if (cookie) headers.cookie = cookie;
+    if (body !== undefined) headers['content-type'] = 'application/json';
+    const res = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const setCookie = res.headers.get('set-cookie');
+    if (setCookie) cookie = setCookie.split(';')[0];
+    const text = await res.text();
+    const isJson = (res.headers.get('content-type') || '').includes('application/json');
+    return { status: res.status, body: isJson ? JSON.parse(text) : text };
+  };
+}
+
+async function demoUser() {
+  const request = client();
+  const login = await request('POST', '/api/auth/demo');
+  assert.equal(login.status, 200);
+  return { request, user: login.body };
+}
+
+let userCount = 0;
+async function signedInUser() {
+  const username = `buyer${++userCount}`;
+  const request = client();
+  await request('POST', '/api/auth/signup', { username, password: 'pw', fullname: 'Test Buyer' });
+  assert.equal((await request('POST', '/api/auth/login', { username, password: 'pw' })).status, 200);
+  return request;
+}
+
+// A seed listing from one of the sample sellers, with its asking price.
+async function sampleListing(request, title) {
+  const { body } = await request('GET', '/api/listings/search?q=' + encodeURIComponent(title));
+  assert.ok(body.length, `no listing matching ${title}`);
+  return body[0];
+}
+
+const last = thread => thread.messages[thread.messages.length - 1];
+
+test('the demo account is called Mike Demo, on its profile and as a seller', async () => {
+  const { user } = await demoUser();
+  assert.equal(user.name, 'Mike Demo');
+
+  const { body } = await client()('GET', '/api/listings/search?q=macbook');
+  assert.equal(body[0].sellerName, 'Mike Demo');
+});
+
+test('the demo inbox opens with two buyer conversations, one unread', async () => {
+  const { request } = await demoUser();
+  const { status, body } = await request('GET', '/api/conversations');
+
+  assert.equal(status, 200);
+  assert.equal(body.length, 2);
+  assert.ok(body.every(c => c.role === 'seller'));
+  assert.deepEqual(body.map(c => c.otherName).sort(), ['Kwame A.', 'Priya K.']);
+  assert.equal((await request('GET', '/api/conversations/unread')).body.count, 1);
+});
+
+test('messaging a seller starts a conversation, and the seller answers once', async () => {
+  const request = await signedInUser();
+  const listing = await sampleListing(request, 'MacBook');
+
+  const first = await request('POST', `/api/listings/${listing._id}/messages`, { body: 'Is this still available?' });
+  assert.equal(first.status, 201);
+  assert.equal(first.body.role, 'buyer');
+  assert.equal(first.body.otherName, 'Mike Demo');
+  assert.deepEqual(first.body.messages.map(m => m.mine), [true, false]);
+
+  // Writing again goes to the same conversation, with no second automatic answer.
+  const again = await request('POST', `/api/listings/${listing._id}/messages`, { body: 'Great, thanks.' });
+  assert.equal(again.body._id, first.body._id);
+  assert.equal(again.body.messages.length, 3);
+  const inbox = (await request('GET', '/api/conversations')).body;
+  assert.equal(inbox.length, 1);
+  // The answer came back while the visitor was in the conversation, so it is already read.
+  assert.equal(inbox[0].unread, false);
+});
+
+test('a message must be text, and your own listing cannot be messaged', async () => {
+  const { request } = await demoUser();
+  const own = (await request('GET', '/api/profile')).body.listings[0];
+  const other = await sampleListing(request, 'MacBook');
+
+  assert.equal((await request('POST', `/api/listings/${own._id}/messages`, { body: 'hi' })).status, 400);
+  assert.equal((await request('POST', `/api/listings/${other._id}/messages`, { body: '   ' })).status, 400);
+  assert.equal((await request('POST', `/api/listings/${other._id}/messages`, { body: { a: 1 } })).status, 400);
+  assert.equal((await client()('POST', `/api/listings/${other._id}/messages`, { body: 'hi' })).status, 401);
+});
+
+test('a low offer is declined with a counter; accepting the counter agrees the price', async () => {
+  const request = await signedInUser();
+  const listing = await sampleListing(request, 'MacBook');
+  const start = await request('POST', `/api/listings/${listing._id}/messages`, { body: 'Hi' });
+  const id = start.body._id;
+
+  const low = await request('POST', `/api/conversations/${id}/offers`, { amount: 1000 });
+  assert.equal(low.status, 200);
+  const counter = last(low.body);
+  assert.equal(counter.kind, 'offer');
+  assert.equal(counter.mine, false);
+  assert.equal(counter.status, 'pending');
+  assert.ok(counter.amount > 1000 && counter.amount < listing.price);
+  assert.equal(low.body.agreedPrice, null);
+
+  const accepted = await request('POST', `/api/conversations/${id}/offers/${counter._id}/accept`);
+  assert.equal(accepted.body.agreedPrice, counter.amount);
+
+  // Once agreed, the price is settled: no new offers, and the counter cannot be answered again.
+  assert.equal((await request('POST', `/api/conversations/${id}/offers`, { amount: 5 })).status, 409);
+  assert.equal((await request('POST', `/api/conversations/${id}/offers/${counter._id}/decline`)).status, 409);
+});
+
+test('a fair offer is accepted at once', async () => {
+  const request = await signedInUser();
+  const listing = await sampleListing(request, 'MacBook');
+  const { body } = await request('POST', `/api/listings/${listing._id}/messages`, { body: 'Hi' });
+
+  const offer = await request('POST', `/api/conversations/${body._id}/offers`, { amount: listing.price - 50 });
+  assert.equal(offer.body.agreedPrice, listing.price - 50);
+  assert.equal(last(offer.body).event, 'accepted');
+});
+
+test('an offer must be a price above $0', async () => {
+  const request = await signedInUser();
+  const listing = await sampleListing(request, 'MacBook');
+  const { body } = await request('POST', `/api/listings/${listing._id}/messages`, { body: 'Hi' });
+
+  for (const amount of [0, -5, 'abc', null, { a: 1 }]) {
+    assert.equal((await request('POST', `/api/conversations/${body._id}/offers`, { amount })).status, 400);
+  }
+});
+
+test('the buyer picks one way to pay, only after a price is agreed', async () => {
+  const request = await signedInUser();
+  const listing = await sampleListing(request, 'MacBook');
+  const { body } = await request('POST', `/api/listings/${listing._id}/messages`, { body: 'Hi' });
+  const id = body._id;
+
+  assert.equal((await request('POST', `/api/conversations/${id}/payment`, { method: 'venmo' })).status, 409);
+  await request('POST', `/api/conversations/${id}/offers`, { amount: listing.price });
+
+  assert.equal((await request('POST', `/api/conversations/${id}/payment`, { method: 'bitcoin' })).status, 400);
+  const paid = await request('POST', `/api/conversations/${id}/payment`, { method: 'paypal' });
+  assert.equal(paid.status, 200);
+  assert.equal(paid.body.paymentMethod, 'paypal');
+  assert.ok(paid.body.messages.some(m => m.kind === 'payment' && m.method === 'paypal' && m.mine));
+  assert.equal((await request('POST', `/api/conversations/${id}/payment`, { method: 'card' })).status, 409);
+});
+
+test('as the seller, accepting a buyer\'s offer agrees the price and the buyer picks how to pay', async () => {
+  const { request } = await demoUser();
+  const inbox = (await request('GET', '/api/conversations')).body;
+  const priya = inbox.find(c => c.otherName === 'Priya K.');
+  const thread = (await request('GET', `/api/conversations/${priya._id}`)).body;
+  const offer = thread.messages.find(m => m.kind === 'offer' && m.status === 'pending');
+
+  // The seller cannot pay, and opening the thread marked it read.
+  assert.equal((await request('POST', `/api/conversations/${priya._id}/payment`, { method: 'venmo' })).status, 403);
+  assert.equal((await request('GET', '/api/conversations/unread')).body.count, 0);
+
+  const accepted = await request('POST', `/api/conversations/${priya._id}/offers/${offer._id}/accept`);
+  assert.equal(accepted.body.agreedPrice, 1700);
+  assert.equal(accepted.body.paymentMethod, 'venmo');
+});
+
+test('a conversation is private to its sandbox', async () => {
+  const { request } = await demoUser();
+  const [conv] = (await request('GET', '/api/conversations')).body;
+  const stranger = await signedInUser();
+
+  assert.equal((await stranger('GET', `/api/conversations/${conv._id}`)).status, 404);
+  assert.equal((await stranger('POST', `/api/conversations/${conv._id}/messages`, { body: 'hi' })).status, 404);
+  assert.equal((await stranger('GET', '/api/conversations/not-an-id')).status, 404);
+  assert.equal((await client()('GET', '/api/conversations')).status, 401);
+});
