@@ -378,14 +378,14 @@ function heroVisual() {
       '<span class="hero-map-avenue"></span>' +
       pill('$85', '50%', '12%') +
       pill('$320', '45%', '33%', true) +
-      pill('$45', '86%', '57%') +
-      pill('$1,899', '22%', '76%') +
-      pill('$12', '88%', '87%') +
+      pill('$28', '86%', '57%') +
+      pill('$450', '22%', '76%') +
+      pill('$35', '88%', '87%') +
       '<span class="hero-map-you" style="left:31%;top:62%"></span>' +
     '</div>' +
-    card('chair', '/images/demo/chair.jpg', 'Home &amp; garden', 'Mid-Century Modern Accent Chairs (Set of 2)', 320, 2) +
-    card('plush', '/images/demo/labubu.jpg', 'Other', 'Labubu Plush Collectible', 45, 1) +
-    card('laptop', '/images/demo/macbook.jpg', 'Electronics', 'MacBook Pro 16&quot; — Like New', 1899, 0) +
+    card('chair', '/images/listings/danish-armchairs-1.jpg', 'Home &amp; garden', 'Mid-Century Danish Modern Armchairs (Set of 2)', 320, 2) +
+    card('plush', '/images/listings/korilakkuma-plush-1.jpg', 'Other', 'Korilakkuma Plush Collectible', 28, 1) +
+    card('laptop', '/images/listings/macbook-1.jpg', 'Electronics', 'MacBook Pro 15&quot; — Like New, Box Included', 450, 0) +
   '</div>';
 }
 
@@ -770,13 +770,25 @@ function galleryHtml(l) {
     return '<div class="gallery-main gallery-empty">' + NO_IMAGE_ICON + '<span>No photos yet</span></div>';
   }
   var alt = escapeHtml(l.title);
+  var credits = l.photoCredits || [];
   return '<div class="gallery-main"><img id="galleryMain" src="' + escapeHtml(images[0]) + '" alt="' + alt + '"></div>' +
     (images.length > 1
       ? '<div class="gallery-thumbs" role="group" aria-label="Photos">' + images.map(function(src, i) {
-          return '<button type="button" class="gallery-thumb" data-src="' + escapeHtml(src) + '" aria-label="Photo ' + (i + 1) + ' of ' + images.length + '" aria-pressed="' + (i === 0) + '">' +
+          return '<button type="button" class="gallery-thumb" data-index="' + i + '" data-src="' + escapeHtml(src) + '" aria-label="Photo ' + (i + 1) + ' of ' + images.length + '" aria-pressed="' + (i === 0) + '">' +
             '<img src="' + escapeHtml(src) + '" alt=""></button>';
         }).join('') + '</div>'
-      : '');
+      : '') +
+    (credits.length ? '<p class="gallery-credit" id="galleryCredit">' + photoCreditHtml(credits[0]) + '</p>' : '');
+}
+
+// The sample photos are Creative Commons, so the one on screen is credited.
+function photoCreditHtml(c) {
+  if (!c) return '';
+  var link = function(href, text) {
+    return href ? '<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener">' + escapeHtml(text) + '</a>' : escapeHtml(text);
+  };
+  return 'Photo: ' + link(c.sourceUrl, c.creator) + ' on Flickr · ' + link(c.licenseUrl, c.license) +
+    (c.changes ? ' · ' + escapeHtml(c.changes) : '');
 }
 
 function listingDetailPage(params) {
@@ -840,6 +852,8 @@ function listingDetailPage(params) {
           thumb.addEventListener('click', function() {
             $('#galleryMain').src = thumb.dataset.src;
             $$('.gallery-thumb').forEach(function(t) { t.setAttribute('aria-pressed', String(t === thumb)); });
+            var credit = $('#galleryCredit');
+            if (credit) credit.innerHTML = photoCreditHtml((l.photoCredits || [])[+thumb.dataset.index]);
           });
         });
 
