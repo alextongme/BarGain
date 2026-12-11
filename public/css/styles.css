@@ -32,12 +32,12 @@
   --shadow-float: 0 10px 30px rgba(35, 25, 66, 0.10), 0 1px 3px rgba(35, 25, 66, 0.06);
   --focus-ring: 2px solid var(--ink);
   --field-ring: 0 0 0 3px rgba(212, 20, 90, 0.22);
-  /* One family, Anybody, stretched wide for headlines like a sale sign and kept
-     at normal width for reading; Permanent Marker only for prices on stickers. */
-  --font-display: 'Anybody', system-ui, sans-serif;
-  --font-body: 'Anybody', system-ui, sans-serif;
+  /* Bricolage Grotesque for headlines (chunky, a little hand-cut, like a sale
+     sign), Figtree for reading and controls; Permanent Marker only for prices
+     on stickers. */
+  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --font-body: 'Figtree', system-ui, sans-serif;
   --font-marker: 'Permanent Marker', 'Comic Sans MS', cursive;
-  --wide: 135%;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --radius-sm: 8px;
   --radius-md: 12px;
@@ -84,10 +84,10 @@ ul { list-style: none; }
 }
 
 /* --- Typography --- */
-h1, h2, h3 { font-family: var(--font-display); font-weight: 800; font-stretch: var(--wide); line-height: 1.1; color: var(--ink); }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 800; line-height: 1.1; color: var(--ink); }
 h1 { font-size: clamp(1.6rem, 3.6vw, 2.5rem); letter-spacing: -0.02em; }
 h2 { font-size: clamp(1.25rem, 2.6vw, 1.75rem); letter-spacing: -0.01em; }
-h3 { font-size: 1.05rem; font-stretch: 115%; }
+h3 { font-size: 1.05rem; }
 
 /* --- Buttons --- */
 .btn {
@@ -97,7 +97,6 @@ h3 { font-size: 1.05rem; font-stretch: 115%; }
   gap: 0.5rem;
   font-family: var(--font-body);
   font-weight: 700;
-  font-stretch: 112%;
   font-size: 0.9rem;
   padding: 0.75rem 1.75rem;
   border: none;
@@ -260,8 +259,7 @@ h3 { font-size: 1.05rem; font-stretch: 115%; }
 
 .nav-logo {
   font-family: var(--font-display);
-  font-weight: 900;
-  font-stretch: 150%;
+  font-weight: 800;
   font-size: 1.1rem;
   line-height: 1;
   color: var(--ink);
@@ -403,9 +401,8 @@ h3 { font-size: 1.05rem; font-stretch: 115%; }
 
 .hero-title {
   font-family: var(--font-display);
-  font-weight: 900;
-  font-stretch: 140%;
-  font-size: clamp(1.9rem, 3.5vw, 3rem);
+  font-weight: 800;
+  font-size: clamp(2.2rem, 4.4vw, 3.6rem);
   text-wrap: balance;
   color: var(--ink);
   letter-spacing: -0.025em;
@@ -740,7 +737,6 @@ h3 { font-size: 1.05rem; font-stretch: 115%; }
   font-family: var(--font-display);
   font-size: 1rem;
   font-weight: 700;
-  font-stretch: 110%;
   letter-spacing: -0.01em;
   line-height: 1.3;
   margin: 0.2rem 0 0.3rem;
@@ -939,7 +935,6 @@ h3 { font-size: 1.05rem; font-stretch: 115%; }
 }
 .detail-title {
   font-size: clamp(1.35rem, 2vw, 1.6rem);
-  font-stretch: 115%;
   letter-spacing: -0.015em;
   line-height: 1.12;
   margin-bottom: 0.6rem;
@@ -1240,7 +1235,7 @@ h3 { font-size: 1.05rem; font-stretch: 115%; }
 .conv-thumb-empty svg { width: 22px; height: 22px; }
 .inbox-text { flex: 1; min-width: 0; display: grid; gap: 0.1rem; }
 .inbox-top { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
-.inbox-name { font-weight: 800; font-stretch: 115%; }
+.inbox-name { font-weight: 800; }
 .inbox-time { font-size: 0.8rem; color: var(--muted); flex-shrink: 0; }
 .inbox-listing { font-size: 0.85rem; color: var(--ink-light); }
 .inbox-preview { font-size: 0.88rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1331,7 +1326,7 @@ h3 { font-size: 1.05rem; font-stretch: 115%; }
   font-size: 1.2rem;
   border-bottom: 1px solid var(--border-light);
 }
-.thread-head span { font-family: var(--font-body); font-stretch: 100%; font-size: 0.82rem; font-weight: 500; color: var(--muted); }
+.thread-head span { font-family: var(--font-body); font-size: 0.82rem; font-weight: 500; color: var(--muted); }
 .thread-messages {
   display: flex;
   flex-direction: column;

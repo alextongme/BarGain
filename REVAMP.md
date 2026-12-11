@@ -26,7 +26,7 @@ BarGain was rebuilt from a 2016 Express/EJS/MongoDB app into a modern single-pag
 The neon price stickers from a stoop sale (pink, yellow, green, blue) on a cool white, with deep grape ink for text. Chosen 2026-12-11 so BarGain no longer shares the orange, cream and ink of alextong.me. The live tokens are in `:root` at the top of `public/css/styles.css`.
 
 ### Typography
-- **Anybody** (variable width 50–150%, weight 400–900) for everything. Headings run wide (`font-stretch: 135%`, the hero 140%, the logo 150%) like a sale sign; text and controls stay at normal width. Replaced Sora and Outfit on 2026-12-11.
+- **Bricolage Grotesque** (weight 400–800) for headings, the logo and prices; **Figtree** for text and controls. Replaced Anybody on 2026-12-11: stretching Anybody to 135–150% wide made the headlines look squashed. (Anybody itself had replaced Sora and Outfit earlier that day.)
 - **Permanent Marker** only for prices, written on the price stickers.
 - Small labels (categories) are sentence case, not tracked capitals.
 
