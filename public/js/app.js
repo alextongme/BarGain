@@ -33,6 +33,22 @@ function formatPrice(price) {
   return '$' + (Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : String(price));
 }
 
+// A price written in marker on a round neon sticker. The colour comes from the
+// seed (a listing id), so a listing keeps its sticker everywhere: 0 yellow,
+// 1 pink, 2 green, 3 blue. A number in place of a seed picks the colour.
+function priceSticker(price, seed, cls) {
+  var text = formatPrice(price);
+  var tone = seed;
+  if (typeof seed !== 'number') {
+    // Ids are made in sequence, so hash them: neighbouring cards then get mixed colours.
+    tone = 0;
+    String(seed || '').split('').forEach(function(c) { tone = (tone * 31 + c.charCodeAt(0)) % 9973; });
+    tone %= 4;
+  }
+  var len = text.length > 6 ? 'xl' : text.length > 4 ? 'long' : 'short';
+  return '<span class="sticker' + (cls ? ' ' + cls : '') + '" data-tone="' + tone + '" data-len="' + len + '">' + escapeHtml(text) + '</span>';
+}
+
 function prefersReducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
@@ -207,8 +223,23 @@ var cornerLinksHtml =
 function render(html, onMount) {
   $('#app').innerHTML = html + cornerLinksHtml;
   window.scrollTo(0, 0);
+  refreshUnread();
   if (onMount) requestAnimationFrame(function() { requestAnimationFrame(onMount); });
 }
+
+// The count beside Messages in the navbar: conversations with something new from the other person.
+function refreshUnread() {
+  if (!state.user || !$('#navUnread')) return;
+  API.unreadCount().then(function(r) {
+    var badge = $('#navUnread');
+    if (!badge) return;
+    badge.innerHTML = r.count + '<span class="visually-hidden"> unread</span>';
+    badge.hidden = !r.count;
+  }).catch(function() {});
+}
+
+// What to call a person in a sentence: their first name.
+function firstName(name) { return String(name || '').split(' ')[0]; }
 
 function requireAuth(fn) {
   return function() {
@@ -229,6 +260,7 @@ function navbar(active) {
     '<ul class="nav-links">' +
       (u ? '<li><a href="#/sell"' + (active === 'sell' ? ' class="active"' : '') + '>Sell</a></li>' : '') +
       '<li><a href="#/browse"' + (active === 'browse' ? ' class="active"' : '') + '>Browse</a></li>' +
+      (u ? '<li><a href="#/messages"' + (active === 'messages' ? ' class="active"' : '') + '>Messages <span class="nav-badge" id="navUnread" hidden></span></a></li>' : '') +
       '<li><a href="#/about"' + (active === 'about' ? ' class="active"' : '') + '>About</a></li>' +
       (u ? '<li><a href="#/profile"' + (active === 'profile' ? ' class="active"' : '') + '>Account</a></li>'
          : '<li><a href="#/login">Login</a></li>') +
@@ -252,12 +284,11 @@ function listingCard(l) {
   var watching = l.favoriteUsers ? l.favoriteUsers.length : 0;
 
   return '<a href="#/listing/' + l._id + '" class="listing-card" data-id="' + l._id + '" data-cat="' + escapeHtml(l.category) + '">' +
-    '<div class="card-media">' + imgHtml + '</div>' +
+    '<div class="card-photo"><div class="card-media">' + imgHtml + '</div>' + priceSticker(l.price, l._id) + '</div>' +
     '<div class="card-body">' +
       '<span class="card-category">' + escapeHtml(categoryLabel(l.category)) + '</span>' +
       '<h3 class="card-title">' + escapeHtml(l.title) + '</h3>' +
-      '<p class="card-price">' + escapeHtml(formatPrice(l.price)) + '</p>' +
-      '<p class="card-meta">' + escapeHtml(l.username) + ' &middot; ' + watching + ' watching</p>' +
+      '<p class="card-meta">' + escapeHtml(l.sellerName || l.username) + ' &middot; ' + watching + ' watching</p>' +
     '</div>' +
   '</a>';
 }
@@ -331,14 +362,14 @@ function heroVisual() {
   function pill(price, left, top, active) {
     return '<span class="price-pill' + (active ? ' is-active' : '') + '" style="left:' + left + ';top:' + top + '">' + price + '</span>';
   }
-  function card(mod, src, cat, title, price) {
+  function card(mod, src, cat, title, price, tone) {
     return '<div class="hero-card hero-card--' + mod + '">' +
       '<img src="' + src + '" alt="" width="400" height="300">' +
       '<div class="hero-card-body">' +
         '<span class="hero-card-cat">' + cat + '</span>' +
         '<p class="hero-card-title">' + title + '</p>' +
-        '<p class="hero-card-price">' + price + '</p>' +
       '</div>' +
+      priceSticker(price, tone, 'sticker-hero') +
     '</div>';
   }
   return '<div class="hero-visual" aria-hidden="true">' +
@@ -352,9 +383,9 @@ function heroVisual() {
       pill('$12', '88%', '87%') +
       '<span class="hero-map-you" style="left:31%;top:62%"></span>' +
     '</div>' +
-    card('chair', '/images/demo/chair.jpg', 'Home &amp; Garden', 'Mid-Century Modern Accent Chairs (Set of 2)', '$320') +
-    card('plush', '/images/demo/labubu.jpg', 'Other', 'Labubu Plush Collectible', '$45') +
-    card('laptop', '/images/demo/macbook.jpg', 'Electronics', 'MacBook Pro 16&quot; — Like New', '$1,899') +
+    card('chair', '/images/demo/chair.jpg', 'Home &amp; garden', 'Mid-Century Modern Accent Chairs (Set of 2)', 320, 2) +
+    card('plush', '/images/demo/labubu.jpg', 'Other', 'Labubu Plush Collectible', 45, 1) +
+    card('laptop', '/images/demo/macbook.jpg', 'Electronics', 'MacBook Pro 16&quot; — Like New', 1899, 0) +
   '</div>';
 }
 
@@ -372,7 +403,7 @@ function landingPage() {
         '<div class="hero-inner">' +
         '<div class="hero-content">' +
           '<div class="hero-badge"><span class="hero-badge-dot"></span> Local marketplace</div>' +
-          '<h1 class="hero-title">Buy & Sell<br><span class="hero-title-accent">Around You</span></h1>' +
+          '<h1 class="hero-title">Buy &amp; sell<br>around you</h1>' +
           '<p class="hero-subtitle">The easiest way to find great deals in your neighborhood. Browse listings on a live map, connect with sellers, and score amazing bargains.</p>' +
           '<div class="hero-ctas">' +
             '<a href="#/signup" class="btn btn-pink btn-lg">Get Started</a>' +
@@ -419,7 +450,7 @@ function landingPage() {
           this.textContent = 'Logging in...'; this.disabled = true;
           try {
             state.user = await API.demo();
-            showToast('Welcome, demo user!');
+            showToast('Welcome, ' + firstName(state.user.name || state.user.username) + '!');
             router.navigate('/browse');
           } catch (err) { showToast(err.message, 'error'); this.textContent = 'or try a demo account'; this.disabled = false; }
         });
@@ -455,7 +486,7 @@ function loginPage() {
         this.textContent = 'Logging in...'; this.disabled = true;
         try {
           state.user = await API.demo();
-          showToast('Welcome, demo user!');
+          showToast('Welcome, ' + firstName(state.user.name || state.user.username) + '!');
           router.navigate('/browse');
         } catch (err) { showToast(err.message, 'error'); this.textContent = 'Try Demo Account'; this.disabled = false; }
       });
@@ -758,6 +789,18 @@ function listingDetailPage(params) {
         var l = await API.getListing(params.id);
         var watching = l.favoriteUsers ? l.favoriteUsers.length : 0;
         var located = hasCoords(l);
+        var sellerName = l.sellerName || l.username;
+        var mine = state.user && state.user._id === l.sellerId;
+        var contact = !state.user
+          ? '<a href="#/login" class="btn btn-pink btn-block">Log in to message or save</a>'
+          : mine
+            ? '<p class="ask-own">This is your listing.</p><a href="#/edit/' + l._id + '" class="btn btn-outline btn-block">Edit listing</a>'
+            : '<form class="ask-seller" id="askForm">' +
+                '<label class="form-label" for="askBody">Message ' + escapeHtml(firstName(sellerName)) + '</label>' +
+                '<textarea class="form-input form-textarea" id="askBody" name="body" rows="3" maxlength="1000" required>Hi! Is this still available?</textarea>' +
+                '<button class="btn btn-pink btn-block" type="submit">Send message</button>' +
+              '</form>' +
+              '<button class="btn btn-outline btn-block" id="favBtn"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">' + HEART_PATH + '</svg> Save</button>';
 
         $('#detail').innerHTML =
           '<a href="#/browse" class="detail-back"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg> Back to listings</a>' +
@@ -766,12 +809,10 @@ function listingDetailPage(params) {
             '<aside class="buy-box" aria-label="Listing summary">' +
               '<span class="detail-category">' + escapeHtml(categoryLabel(l.category)) + '</span>' +
               '<h1 class="detail-title">' + escapeHtml(l.title) + '</h1>' +
-              '<p class="detail-price">' + escapeHtml(formatPrice(l.price)) + '</p>' +
-              (state.user
-                ? '<button class="btn btn-pink btn-block" id="favBtn"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">' + HEART_PATH + '</svg> Save</button>'
-                : '<a href="#/login" class="btn btn-outline btn-block">Log in to Save</a>') +
+              priceSticker(l.price, l._id, 'sticker-lg detail-sticker') +
+              contact +
               '<dl class="seller">' +
-                '<div><dt>Seller</dt><dd>' + escapeHtml(l.username) + '</dd></div>' +
+                '<div><dt>Seller</dt><dd>' + escapeHtml(sellerName) + '</dd></div>' +
                 '<div><dt>Email</dt><dd>' + (l.email ? '<a href="mailto:' + escapeHtml(l.email) + '">' + escapeHtml(l.email) + '</a>' : 'Not given') + '</dd></div>' +
                 '<div><dt>Phone</dt><dd>' + (l.tel ? '<a href="tel:' + escapeHtml(String(l.tel).replace(/[^\d+]/g, '')) + '">' + escapeHtml(l.tel) + '</a>' : 'Not given') + '</dd></div>' +
               '</dl>' +
@@ -801,6 +842,22 @@ function listingDetailPage(params) {
             $$('.gallery-thumb').forEach(function(t) { t.setAttribute('aria-pressed', String(t === thumb)); });
           });
         });
+
+        var askForm = $('#askForm');
+        if (askForm) {
+          askForm.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            var btn = this.querySelector('button[type="submit"]');
+            btn.disabled = true; btn.textContent = 'Sending...';
+            try {
+              var thread = await API.messageSeller(l._id, this.body.value);
+              router.navigate('/messages/' + thread._id + '?sent=1');
+            } catch (err) {
+              showToast(err.message, 'error');
+              btn.disabled = false; btn.textContent = 'Send message';
+            }
+          });
+        }
 
         var favBtn = $('#favBtn');
         if (favBtn) {
@@ -1004,7 +1061,7 @@ var profilePage = requireAuth(function() {
         var u = data.user, listings = data.listings, favs = data.favorites;
         $('#profileContent').innerHTML =
           '<div class="profile-header">' +
-            '<div class="profile-greeting"><h1>Hello, ' + escapeHtml(u.username) + '</h1><p>' + escapeHtml(u.email || '') + '</p></div>' +
+            '<div class="profile-greeting"><h1>Hello, ' + escapeHtml(firstName(u.name || u.username)) + '</h1><p>' + escapeHtml(u.email || '') + '</p></div>' +
             '<button class="btn btn-outline btn-sm" id="logoutBtn">Log out</button>' +
           '</div>' +
           '<div class="profile-tabs">' +
@@ -1084,6 +1141,288 @@ var profilePage = requireAuth(function() {
   );
 });
 
+// =====================
+//   MESSAGES
+// =====================
+
+// Ways to pay. For show only: choosing one records it in the conversation, and no money moves.
+var PAY_METHODS = [
+  { key: 'venmo', label: 'Venmo', icon: '<rect width="32" height="32" rx="8" fill="#008CFF"/><path d="M9.5 9h4.2l2 9.6L20.4 9h4.1l-7.3 14h-4.6z" fill="#fff"/>' },
+  { key: 'paypal', label: 'PayPal', icon: '<rect width="32" height="32" rx="8" fill="#003087"/><path fill="#fff" fill-rule="evenodd" d="M11.5 8h6.8a4.6 4.6 0 0 1 0 9.2h-3.4L14 23h-4zm3.9 3.2-.6 2.9h3.1a1.45 1.45 0 0 0 0-2.9z"/>' },
+  { key: 'cashapp', label: 'Cash App', icon: '<rect width="32" height="32" rx="8" fill="#00C244"/><text x="16" y="23" text-anchor="middle" font-size="19" font-weight="800" font-family="system-ui, sans-serif" fill="#fff">$</text>' },
+  { key: 'applepay', label: 'Apple Pay', icon: '<rect width="32" height="32" rx="8" fill="#111"/><text x="16" y="20.5" text-anchor="middle" font-size="10.5" font-weight="700" font-family="system-ui, sans-serif" fill="#fff">Pay</text>' },
+  { key: 'card', label: 'Card', icon: '<rect width="32" height="32" rx="8" fill="#231942"/><rect x="7" y="10" width="18" height="12" rx="2" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M7 14h18" stroke="#fff" stroke-width="2.4"/>' },
+  { key: 'cash', label: 'Cash at pickup', icon: '<rect width="32" height="32" rx="8" fill="#FFD23F"/><rect x="6.5" y="10.5" width="19" height="11" rx="1.5" fill="none" stroke="#231942" stroke-width="1.8"/><circle cx="16" cy="16" r="2.6" fill="none" stroke="#231942" stroke-width="1.8"/>' },
+];
+
+function payMethod(key) {
+  return PAY_METHODS.filter(function(m) { return m.key === key; })[0] || { key: key, label: key, icon: '' };
+}
+
+function payIcon(key, size) {
+  return '<svg class="pay-icon" width="' + (size || 28) + '" height="' + (size || 28) + '" viewBox="0 0 32 32" aria-hidden="true" focusable="false">' + payMethod(key).icon + '</svg>';
+}
+
+function timeAgo(at) {
+  var d = new Date(at);
+  var minutes = (Date.now() - d.getTime()) / 60000;
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return Math.floor(minutes) + ' min ago';
+  if (minutes < 24 * 60) return Math.floor(minutes / 60) + ' h ago';
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function clockTime(at) {
+  return new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+// One line about a message, for the inbox.
+function messagePreview(m, otherName) {
+  if (!m) return '';
+  var who = m.mine ? 'You' : firstName(otherName);
+  if (m.kind === 'text') return (m.mine ? 'You: ' : '') + m.body;
+  if (m.kind === 'offer') return who + ' offered ' + formatPrice(m.amount);
+  if (m.kind === 'event') return who + (m.event === 'accepted' ? ' accepted ' : ' declined ') + formatPrice(m.amount);
+  if (m.kind === 'payment') return who + ' will pay with ' + payMethod(m.method).label;
+  return '';
+}
+
+function convThumb(src) {
+  return src
+    ? '<img class="conv-thumb" src="' + escapeHtml(src) + '" alt="">'
+    : '<span class="conv-thumb conv-thumb-empty">' + NO_IMAGE_ICON + '</span>';
+}
+
+var messagesPage = requireAuth(function() {
+  render(
+    '<div class="page">' + navbar('messages') +
+      '<div class="container inbox-page" id="inbox" aria-busy="true"><h1>Messages</h1>' + LOADING_TEXT + '</div>' +
+    '</div>',
+    async function() {
+      var box = $('#inbox');
+      try {
+        var list = await API.getConversations();
+        box.innerHTML = '<h1>Messages</h1>' + (list.length === 0
+          ? '<div class="empty"><p>No messages yet. Find something you like and message the seller.</p><a href="#/browse" class="btn btn-pink" style="margin-top:1rem">Browse listings</a></div>'
+          : '<ul class="inbox-list">' + list.map(function(c) {
+              return '<li><a class="inbox-row' + (c.unread ? ' unread' : '') + '" href="#/messages/' + c._id + '">' +
+                convThumb(c.listingImage) +
+                '<span class="inbox-text">' +
+                  '<span class="inbox-top"><span class="inbox-name">' + escapeHtml(c.otherName) + '</span>' +
+                    '<span class="inbox-time">' + escapeHtml(c.last ? timeAgo(c.last.at) : '') + '</span></span>' +
+                  '<span class="inbox-listing">' + (c.role === 'buyer' ? 'Buying ' : 'Selling ') + escapeHtml(c.listingTitle) + '</span>' +
+                  '<span class="inbox-preview">' + escapeHtml(messagePreview(c.last, c.otherName)) + '</span>' +
+                '</span>' +
+                (c.agreedPrice != null ? '<span class="inbox-agreed"><span class="visually-hidden">Agreed price </span>' + priceSticker(c.agreedPrice, 2, 'sticker-sm') + '</span>' : '') +
+                (c.unread ? '<span class="unread-dot"><span class="visually-hidden">New</span></span>' : '') +
+              '</a></li>';
+            }).join('') + '</ul>');
+      } catch (err) {
+        box.innerHTML = '<h1>Messages</h1><div class="empty"><p>Could not load your messages.</p></div>';
+      }
+      box.removeAttribute('aria-busy');
+    }
+  );
+});
+
+var threadPage = requireAuth(function(params, query) {
+  render(
+    '<div class="page">' + navbar('messages') +
+      '<div class="container thread-page" id="thread" data-id="' + escapeHtml(params.id) + '" aria-busy="true">' + LOADING_TEXT + '</div>' +
+    '</div>',
+    async function() {
+      try {
+        var t = await API.getConversation(params.id);
+        if (query && query.sent) {
+          // Arrived from "Send message" on a listing: let the seller's answer arrive like a reply.
+          history.replaceState(null, '', '#/messages/' + params.id);
+          var lastMine = t.messages.map(function(m) { return m.mine; }).lastIndexOf(true);
+          revealReply(Object.assign({}, t, { messages: t.messages.slice(0, lastMine + 1) }), t);
+        } else {
+          drawThread(t);
+        }
+        refreshUnread();
+      } catch (err) {
+        $('#thread').innerHTML = '<div class="empty"><p>Could not load this conversation.</p><a href="#/messages" class="btn btn-outline" style="margin-top:1rem">All messages</a></div>';
+      }
+      $('#thread').removeAttribute('aria-busy');
+    }
+  );
+});
+
+function messageHtml(m, t) {
+  var other = firstName(t.otherName);
+  var side = m.mine ? ' mine' : '';
+  if (m.kind === 'text') {
+    return '<li class="msg msg-text' + side + '"><p class="bubble">' + escapeHtml(m.body) + '</p>' +
+      '<time datetime="' + escapeHtml(m.at) + '">' + escapeHtml(clockTime(m.at)) + '</time></li>';
+  }
+  if (m.kind === 'offer') {
+    var status = {
+      pending: m.mine ? 'Waiting for ' + other : 'Waiting for you',
+      accepted: 'Accepted',
+      declined: 'Declined',
+      replaced: 'Replaced by a newer offer',
+    }[m.status] || '';
+    var canAnswer = m.status === 'pending' && !m.mine && t.agreedPrice == null;
+    return '<li class="msg msg-offer' + side + ' is-' + escapeHtml(m.status) + '">' +
+      '<div class="offer-card">' +
+        '<p class="offer-who">' + (m.mine ? 'You offered' : escapeHtml(other) + ' offered') + '</p>' +
+        priceSticker(m.amount, m.mine ? 1 : 0) +
+        '<p class="offer-status">' + escapeHtml(status) + '</p>' +
+        (canAnswer
+          ? '<div class="offer-actions">' +
+              '<button class="btn btn-pink btn-sm" data-accept="' + m._id + '">Accept ' + escapeHtml(formatPrice(m.amount)) + '</button>' +
+              '<button class="btn btn-outline btn-sm" data-decline="' + m._id + '">Decline</button>' +
+            '</div>'
+          : '') +
+      '</div>' +
+      '<time datetime="' + escapeHtml(m.at) + '">' + escapeHtml(clockTime(m.at)) + '</time></li>';
+  }
+  if (m.kind === 'event') {
+    var who = m.mine ? 'You' : escapeHtml(other);
+    return '<li class="msg msg-event">' + who + (m.event === 'accepted'
+      ? ' accepted ' + escapeHtml(formatPrice(m.amount)) + '. The price is set.'
+      : ' declined ' + escapeHtml(formatPrice(m.amount)) + '.') + '</li>';
+  }
+  if (m.kind === 'payment') {
+    return '<li class="msg msg-event msg-payment">' + payIcon(m.method, 22) + ' ' +
+      (m.mine ? 'You' : escapeHtml(other)) + ' will pay ' + escapeHtml(formatPrice(m.amount)) + ' with ' + escapeHtml(payMethod(m.method).label) + '.</li>';
+  }
+  return '';
+}
+
+// The deal so far: the agreed price once there is one, then how the buyer will pay.
+function dealHtml(t) {
+  var other = firstName(t.otherName);
+  if (t.agreedPrice == null) {
+    return '<section class="deal" aria-labelledby="dealHead">' +
+      '<h2 id="dealHead">Agree on a price</h2>' +
+      '<p class="deal-note">Asking ' + escapeHtml(formatPrice(t.listingPrice)) + '. Propose a price; when one of you accepts the other\'s, it is set here for both of you.</p>' +
+      '<form class="offer-form" id="offerForm">' +
+        '<label class="visually-hidden" for="offerAmount">Your price in dollars</label>' +
+        '<div class="input-prefix"><span class="input-prefix-sign" aria-hidden="true">$</span>' +
+          '<input class="form-input" id="offerAmount" name="amount" type="number" min="1" step="any" inputmode="decimal" placeholder="' + escapeHtml(String(t.listingPrice)) + '" required></div>' +
+        '<button class="btn btn-outline" type="submit">Propose</button>' +
+      '</form>' +
+    '</section>';
+  }
+  var payment;
+  if (t.paymentMethod) {
+    payment = '<p class="deal-paid">' + payIcon(t.paymentMethod, 32) + '<span>' +
+      (t.role === 'buyer' ? 'You will pay' : escapeHtml(other) + ' will pay') + ' with <strong>' + escapeHtml(payMethod(t.paymentMethod).label) + '</strong></span></p>';
+  } else if (t.role === 'buyer') {
+    payment = '<fieldset class="pay-choices"><legend>How will you pay?</legend>' +
+      PAY_METHODS.map(function(m) {
+        return '<button type="button" class="pay-choice" data-pay="' + m.key + '">' + payIcon(m.key, 30) + '<span>' + escapeHtml(m.label) + '</span></button>';
+      }).join('') +
+    '</fieldset>';
+  } else {
+    payment = '<p class="deal-note">Waiting for ' + escapeHtml(other) + ' to pick how they will pay.</p>';
+  }
+  return '<section class="deal is-agreed" aria-labelledby="dealHead">' +
+    '<h2 id="dealHead">Agreed price</h2>' +
+    priceSticker(t.agreedPrice, 2, 'sticker-lg deal-sticker') +
+    '<p class="deal-note">Set ' + escapeHtml(new Date(t.agreedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + '. Neither of you can change it now.</p>' +
+    payment +
+    '<p class="deal-fine">BarGain is a demo: no payment is taken.</p>' +
+  '</section>';
+}
+
+function drawThread(t, typing) {
+  var box = $('#thread');
+  if (!box || box.dataset.id !== String(t._id)) return;
+  var draft = $('#composerBody') ? $('#composerBody').value : '';
+  box.innerHTML =
+    '<a href="#/messages" class="detail-back"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg> All messages</a>' +
+    '<div class="thread-grid">' +
+      '<aside class="thread-side">' +
+        '<a class="thread-listing" href="#/listing/' + escapeHtml(t.listingId) + '">' + convThumb(t.listingImage) +
+          '<span><strong>' + escapeHtml(t.listingTitle) + '</strong><span>Asking ' + escapeHtml(formatPrice(t.listingPrice)) + '</span></span></a>' +
+        dealHtml(t) +
+      '</aside>' +
+      '<section class="thread-main" aria-labelledby="threadHead">' +
+        '<h1 id="threadHead" class="thread-head">' + escapeHtml(t.otherName) + '<span>' + (t.role === 'buyer' ? 'Seller' : 'Buyer') + '</span></h1>' +
+        '<ol class="thread-messages" id="threadMessages" aria-live="polite">' +
+          t.messages.map(function(m) { return messageHtml(m, t); }).join('') +
+          (typing ? '<li class="msg typing">' + escapeHtml(firstName(t.otherName)) + ' is typing<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></li>' : '') +
+        '</ol>' +
+        '<form class="composer" id="composer">' +
+          '<label class="visually-hidden" for="composerBody">Message ' + escapeHtml(t.otherName) + '</label>' +
+          '<textarea class="form-input" id="composerBody" name="body" rows="1" maxlength="1000" placeholder="Write a message" required></textarea>' +
+          '<button class="btn btn-pink" type="submit">Send</button>' +
+        '</form>' +
+        '<p class="thread-fine">Everyone else on BarGain is a sample account, so they answer on their own.</p>' +
+      '</section>' +
+    '</div>';
+
+  var list = $('#threadMessages');
+  list.scrollTop = list.scrollHeight;
+  var body = $('#composerBody');
+  body.value = draft;
+
+  function act(promise) {
+    var before = t;
+    box.querySelectorAll('button').forEach(function(b) { b.disabled = true; });
+    promise.then(function(next) { revealReply(before, next); })
+      .catch(function(err) {
+        showToast(err.message, 'error');
+        box.querySelectorAll('button').forEach(function(b) { b.disabled = false; });
+      });
+  }
+
+  $('#composer').addEventListener('submit', function(e) {
+    e.preventDefault();
+    if (!body.value.trim()) return;
+    var text = body.value;
+    body.value = '';
+    act(API.sendMessage(t._id, text));
+  });
+  body.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('#composer').requestSubmit(); }
+  });
+
+  var offerForm = $('#offerForm');
+  if (offerForm) {
+    offerForm.addEventListener('submit', function(e) {
+      e.preventDefault();
+      act(API.makeOffer(t._id, Number(this.amount.value)));
+    });
+  }
+  box.querySelectorAll('[data-accept]').forEach(function(b) {
+    b.addEventListener('click', function() { act(API.answerOffer(t._id, b.dataset.accept, true)); });
+  });
+  box.querySelectorAll('[data-decline]').forEach(function(b) {
+    b.addEventListener('click', function() { act(API.answerOffer(t._id, b.dataset.decline, false)); });
+  });
+  box.querySelectorAll('[data-pay]').forEach(function(b) {
+    b.addEventListener('click', function() { act(API.choosePayment(t._id, b.dataset.pay)); });
+  });
+}
+
+// Show the visitor's own move at once, then the other person's answer after a
+// short "typing" pause, so the reply reads as a reply.
+function revealReply(before, next) {
+  var mineUntil = before.messages.length;
+  while (mineUntil < next.messages.length && next.messages[mineUntil].mine) mineUntil++;
+  if (mineUntil === next.messages.length) { drawThread(next); focusComposer(); return; }
+
+  var shown = next.messages.slice(0, mineUntil).map(function(m, i) {
+    // Until the answer arrives, the visitor's new offer is still waiting.
+    return i >= before.messages.length && m.kind === 'offer' ? Object.assign({}, m, { status: 'pending' }) : m;
+  });
+  drawThread(Object.assign({}, next, {
+    agreedPrice: before.agreedPrice, agreedAt: before.agreedAt, paymentMethod: before.paymentMethod, messages: shown,
+  }), true);
+  focusComposer();
+  setTimeout(function() { drawThread(next); focusComposer(); }, prefersReducedMotion() ? 400 : 1200);
+}
+
+function focusComposer() {
+  var body = $('#composerBody');
+  if (body) body.focus({ preventScroll: true });
+}
+
 function aboutPage() {
   render(
     '<div class="page">' + navbar('about') +
@@ -1133,6 +1472,8 @@ router
   .on('/listing/:id', listingDetailPage)
   .on('/sell', sellPage)
   .on('/edit/:id', editPage)
+  .on('/messages', messagesPage)
+  .on('/messages/:id', threadPage)
   .on('/profile', profilePage)
   .on('/about', aboutPage);
 

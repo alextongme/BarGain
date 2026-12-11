@@ -8,6 +8,7 @@ const fs = require('fs');
 const { getDB } = require('../lib/dbConnect');
 const { ensureDemoData } = require('../lib/seed');
 const { UPLOADS_DIR, visibleListings, expireSandboxes, cloneSeedUser } = require('../lib/sandbox');
+const messages = require('../lib/messages');
 
 const SALT_ROUNDS = 10;
 
@@ -259,7 +260,7 @@ router.get('/listings', async (req, res) => {
   try {
     const db = await getDB();
     const listings = await db.collection('listings').find(visibleListings(req.session)).toArray();
-    res.json(listings);
+    res.json(await messages.withSellerNames(db, listings));
   } catch (err) {
     res.status(500).json({ error: 'Could not fetch listings' });
   }
@@ -279,7 +280,7 @@ router.get('/listings/search', async (req, res) => {
     }
     const db = await getDB();
     const listings = await db.collection('listings').find(filter).toArray();
-    res.json(listings);
+    res.json(await messages.withSellerNames(db, listings));
   } catch (err) {
     res.status(500).json({ error: 'Search failed' });
   }
@@ -293,7 +294,8 @@ router.get('/listings/:id', async (req, res) => {
       ...visibleListings(req.session),
     });
     if (!listing) return res.status(404).json({ error: 'Listing not found' });
-    res.json(listing);
+    const [named] = await messages.withSellerNames(db, [listing]);
+    res.json(named);
   } catch (err) {
     res.status(400).json({ error: 'Invalid listing ID' });
   }
@@ -396,7 +398,7 @@ router.get('/profile', authenticate, async (req, res) => {
       : [];
 
     const { password, ...user } = req.user;
-    res.json({ user, listings, favorites });
+    res.json({ user, listings, favorites: await messages.withSellerNames(db, favorites) });
   } catch (err) {
     res.status(500).json({ error: 'Could not load profile' });
   }
@@ -443,6 +445,103 @@ router.delete('/favorites/:id', authenticate, async (req, res) => {
     res.status(400).json({ error: 'Could not remove favorite' });
   }
 });
+
+// =====================
+//   MESSAGES
+// =====================
+
+router.get('/conversations', authenticate, async (req, res) => {
+  try {
+    const db = await getDB();
+    res.json(await messages.conversationList(db, req.user));
+  } catch (err) {
+    res.status(500).json({ error: 'Could not load messages' });
+  }
+});
+
+router.get('/conversations/unread', authenticate, async (req, res) => {
+  try {
+    const db = await getDB();
+    const list = await messages.conversationList(db, req.user);
+    res.json({ count: list.filter(c => c.unread).length });
+  } catch (err) {
+    res.status(500).json({ error: 'Could not load messages' });
+  }
+});
+
+// Message a listing's seller. Starts the conversation the first time.
+router.post('/listings/:id/messages', authenticate, async (req, res) => {
+  try {
+    const body = messages.readBody(req.body.body);
+    if (!body) return res.status(400).json({ error: 'Write a message, up to 1000 characters' });
+    const db = await getDB();
+    let listing;
+    try {
+      listing = await db.collection('listings').findOne({
+        _id: new ObjectId(req.params.id),
+        ...visibleListings(req.session),
+      });
+    } catch (err) { listing = null; }
+    if (!listing) return res.status(404).json({ error: 'Listing not found' });
+    const me = String(req.user._id);
+    if (listing.sellerId === me) return res.status(400).json({ error: 'This is your own listing' });
+    const conv = await messages.conversationFor(db, req.user, listing);
+    await messages.sendText(db, conv, me, body);
+    res.status(201).json(await messages.threadView(db, conv, me));
+  } catch (err) {
+    res.status(500).json({ error: 'Could not send message' });
+  }
+});
+
+// Every route below works on one of the visitor's own conversations.
+async function loadConversation(req, res, next) {
+  try {
+    const db = await getDB();
+    req.conv = await messages.findConversation(db, req.user, req.params.id);
+    if (!req.conv) return res.status(404).json({ error: 'Conversation not found' });
+    req.db = db;
+    req.me = String(req.user._id);
+    next();
+  } catch (err) {
+    res.status(500).json({ error: 'Could not load conversation' });
+  }
+}
+
+// Run one action, then answer with the whole thread as it now stands.
+function threadAction(action) {
+  return async (req, res) => {
+    try {
+      const result = (await action(req)) || {};
+      if (result.error) return res.status(result.status || 400).json({ error: result.error });
+      res.json(await messages.threadView(req.db, req.conv, req.me));
+    } catch (err) {
+      res.status(500).json({ error: 'Something went wrong' });
+    }
+  };
+}
+
+router.get('/conversations/:id', authenticate, loadConversation, threadAction(() => {}));
+
+router.post('/conversations/:id/messages', authenticate, loadConversation, threadAction(async req => {
+  const body = messages.readBody(req.body.body);
+  if (!body) return { error: 'Write a message, up to 1000 characters' };
+  await messages.sendText(req.db, req.conv, req.me, body);
+}));
+
+router.post('/conversations/:id/offers', authenticate, loadConversation, threadAction(async req => {
+  const amount = messages.readAmount(req.body.amount);
+  if (amount === null) return { error: 'Offer a price above $0' };
+  return messages.makeOffer(req.db, req.conv, req.me, amount);
+}));
+
+router.post('/conversations/:id/offers/:offerId/accept', authenticate, loadConversation,
+  threadAction(req => messages.answerOffer(req.db, req.conv, req.me, req.params.offerId, true)));
+
+router.post('/conversations/:id/offers/:offerId/decline', authenticate, loadConversation,
+  threadAction(req => messages.answerOffer(req.db, req.conv, req.me, req.params.offerId, false)));
+
+router.post('/conversations/:id/payment', authenticate, loadConversation,
+  threadAction(req => messages.choosePayment(req.db, req.conv, req.me, req.body.method)));
 
 // Any other /api path, whatever the method: a JSON 404, not the home page.
 router.use((req, res) => {

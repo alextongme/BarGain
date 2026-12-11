@@ -26,8 +26,9 @@ BarGain was rebuilt from a 2016 Express/EJS/MongoDB app into a modern single-pag
 The neon price stickers from a stoop sale (pink, yellow, green, blue) on a cool white, with deep grape ink for text. Chosen 2026-12-11 so BarGain no longer shares the orange, cream and ink of alextong.me. The live tokens are in `:root` at the top of `public/css/styles.css`.
 
 ### Typography
-- **Display**: Sora (600–800) for headings, card titles and prices. Large headings run tight: `letter-spacing: -0.04em` to `-0.045em`.
-- **Body**: Outfit (300–700) for text, labels and controls.
+- **Anybody** (variable width 50–150%, weight 400–900) for everything. Headings run wide (`font-stretch: 135%`, the hero 140%, the logo 150%) like a sale sign; text and controls stay at normal width. Replaced Sora and Outfit on 2026-12-11.
+- **Permanent Marker** only for prices, written on the price stickers.
+- Small labels (categories) are sentence case, not tracked capitals.
 
 ### Colour tokens
 | Token | Value | Usage |
@@ -64,7 +65,10 @@ Pink passes 4.5:1 as text on both `--paper` and white, and white text passes on 
 - **Listing page.** Large 4:3 gallery with thumbnails, beside a buy box that sticks only when the window is at least 800px tall (a sticky box taller than the window would hide its own bottom).
 - **Skeletons, not spinners,** on browse, search, the listing page and the profile, with `aria-busy` and hidden "Loading…" text.
 - **Photo dropzone** on the sell form: the real file input stays focusable; its label is the drop target.
-- **Landing hero.** Two columns at 1024px and wider: the pitch on the left, a CSS-only map fragment (in OpenStreetMap's colours) with real demo listings floating over it on the right, sized in container query units so it scales down to phones. NYC street footage (`public/videos/nyc.mp4`, 854px wide, no audio, about 4 MB) plays behind the whole hero at 6% opacity; it is left out of the page under reduced motion.
+- **Landing hero.** Two columns at 1024px and wider: the pitch on the left, a CSS-only map fragment (in OpenStreetMap's colours) with real demo listings floating over it on the right, sized in container query units so it scales down to phones. NYC street footage (`public/videos/nyc.mp4`, 854px wide, no audio, about 4 MB) plays behind the whole hero at 18% opacity (6% until 2026-12-11); it is left out of the page under reduced motion.
+
+- **Price stickers.** Every price (cards, the hero cards, the listing page, offers, the agreed price) is written in marker on a round neon sticker, tilted, overlapping the photo's corner. Colour comes from a hash of the listing id, so neighbouring cards mix and a listing keeps its colour; offers are pink (yours) or yellow (theirs), an agreed price is green. The stickers use lighter neon tints (`--sticker-*`) so ink text passes contrast on all four.
+- **Messages.** "Message [seller]" on the listing page starts a conversation; `#/messages` is the inbox (unread count in the navbar) and `#/messages/:id` the conversation, with a side panel to propose a price, accept it, and then pick a way to pay (Venmo, PayPal, Cash App, Apple Pay, card, cash at pickup; for show, nothing is charged). Every other account is a sample account, so it answers by itself (`lib/messages.js`): one reply to the first message, a seller takes 85% of the asking price or more, a buyer pays up to 95%, anything else gets a counter halfway between. The demo account starts with two buyer conversations. Conversations live in the visitor's sandbox and expire with it.
 
 ### Motion
 Short entrance fades only. Under `prefers-reduced-motion: reduce`, animations and transitions drop to ~0, smooth scrolling turns off, skeletons stop pulsing, and Leaflet's zoom, fade and marker animations are switched off.
@@ -131,6 +135,15 @@ Kept session-based auth instead of switching to JWT because:
 | `GET`    | `/api/profile`          | Yes  | User profile + data      |
 | `POST`   | `/api/favorites/:id`    | Yes  | Add favorite             |
 | `DELETE` | `/api/favorites/:id`    | Yes  | Remove favorite          |
+| `GET`    | `/api/conversations`    | Yes  | Your conversations       |
+| `GET`    | `/api/conversations/unread` | Yes | Unread count         |
+| `POST`   | `/api/listings/:id/messages` | Yes | Message the seller  |
+| `GET`    | `/api/conversations/:id` | Yes | One conversation (marks it read) |
+| `POST`   | `/api/conversations/:id/messages` | Yes | Reply          |
+| `POST`   | `/api/conversations/:id/offers` | Yes | Propose a price  |
+| `POST`   | `/api/conversations/:id/offers/:offerId/accept` | Yes | Accept an offer |
+| `POST`   | `/api/conversations/:id/offers/:offerId/decline` | Yes | Decline an offer |
+| `POST`   | `/api/conversations/:id/payment` | Yes | Buyer picks a way to pay |
 
 ## Deployment
 

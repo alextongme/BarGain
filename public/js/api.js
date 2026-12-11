@@ -43,4 +43,14 @@ const API = {
   getProfile()            { return this.request('/api/profile'); },
   addFavorite(id)         { return this.request('/api/favorites/' + id, { method: 'POST' }); },
   removeFavorite(id)      { return this.request('/api/favorites/' + id, { method: 'DELETE' }); },
+
+  // Messages
+  getConversations()      { return this.request('/api/conversations'); },
+  unreadCount()           { return this.request('/api/conversations/unread'); },
+  getConversation(id)     { return this.request('/api/conversations/' + id); },
+  messageSeller(listingId, body) { return this.request('/api/listings/' + listingId + '/messages', { method: 'POST', body: JSON.stringify({ body }) }); },
+  sendMessage(id, body)   { return this.request('/api/conversations/' + id + '/messages', { method: 'POST', body: JSON.stringify({ body }) }); },
+  makeOffer(id, amount)   { return this.request('/api/conversations/' + id + '/offers', { method: 'POST', body: JSON.stringify({ amount }) }); },
+  answerOffer(id, offerId, accept) { return this.request('/api/conversations/' + id + '/offers/' + offerId + (accept ? '/accept' : '/decline'), { method: 'POST' }); },
+  choosePayment(id, method) { return this.request('/api/conversations/' + id + '/payment', { method: 'POST', body: JSON.stringify({ method }) }); },
 };
