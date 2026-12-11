@@ -1288,17 +1288,15 @@ a:focus-visible { color: var(--coral-hover); }
   ::-webkit-scrollbar-thumb:hover { background: var(--slate); }
 }
 
-/* Rhino home link: on hover the button fills orange, the rhino turns white
-   and grazes (the head dips, chews twice and comes back up, the same move as
-   on alextong.me). The graze is the <animate> inside the path, started from
-   JS on mouse hover only and skipped for reduced motion. */
-.corner-links .rhino-link { transition: color 0.2s var(--ease), border-color 0.2s var(--ease), background-color 0.2s var(--ease); }
+/* Rhino home link: on hover the rhino turns charcoal like the LinkedIn and
+   GitHub icons beside it, and grazes (the head dips, chews twice and comes
+   back up, the same move as on alextong.me). The graze is the <animate>
+   inside the path, started from JS on mouse hover only and skipped for
+   reduced motion. Keyboard focus gets the colour only. */
 .rhino-link path { transition: fill 0.2s var(--ease); }
-.corner-links .rhino-link:focus-visible { background: var(--coral); border-color: var(--coral); }
-.rhino-link:focus-visible path { fill: var(--white); }
+.rhino-link:focus-visible path { fill: var(--charcoal); }
 @media (hover: hover) and (pointer: fine) {
-  .corner-links .rhino-link:hover { background: var(--coral); border-color: var(--coral); }
-  .rhino-link:hover path { fill: var(--white); }
+  .rhino-link:hover path { fill: var(--charcoal); }
 }
 
 /* --- Reduced motion: no entrances, no smooth scrolling, no pulsing --- */
