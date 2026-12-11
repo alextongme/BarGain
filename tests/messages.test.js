@@ -187,6 +187,33 @@ test('as the seller, accepting a buyer\'s offer agrees the price and the buyer p
   assert.equal(accepted.body.paymentMethod, 'venmo');
 });
 
+test('as the seller, a price the buyer accepts is followed by the buyer picking how to pay', async () => {
+  const { request } = await demoUser();
+  const priya = (await request('GET', '/api/conversations')).body.find(c => c.otherName === 'Priya K.');
+
+  // $1,750 is under the 95% of $1,899 a sample buyer pays, so Priya takes it.
+  const offered = await request('POST', `/api/conversations/${priya._id}/offers`, { amount: 1750 });
+  assert.equal(offered.body.agreedPrice, 1750);
+  assert.equal(offered.body.paymentMethod, 'venmo');
+  assert.equal(last(offered.body).kind, 'payment');
+  assert.equal(last(offered.body).mine, false);
+});
+
+test('the buyers in the demo inbox answer the seller once, unless the seller already wrote', async () => {
+  const { request } = await demoUser();
+  const inbox = (await request('GET', '/api/conversations')).body;
+  const priya = inbox.find(c => c.otherName === 'Priya K.');
+  const kwame = inbox.find(c => c.otherName === 'Kwame A.');
+
+  const first = await request('POST', `/api/conversations/${priya._id}/messages`, { body: 'Yes, still available!' });
+  assert.deepEqual(first.body.messages.slice(-2).map(m => m.mine), [true, false]);
+  const second = await request('POST', `/api/conversations/${priya._id}/messages`, { body: 'Thursday works.' });
+  assert.equal(last(second.body).mine, true);
+
+  const done = await request('POST', `/api/conversations/${kwame._id}/messages`, { body: 'See you then.' });
+  assert.equal(last(done.body).mine, true);
+});
+
 test('a conversation is private to its sandbox', async () => {
   const { request } = await demoUser();
   const [conv] = (await request('GET', '/api/conversations')).body;

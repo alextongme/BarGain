@@ -1402,20 +1402,30 @@ function drawThread(t, typing) {
 
 // Show the visitor's own move at once, then the other person's answer after a
 // short "typing" pause, so the reply reads as a reply.
+var revealTimer;
 function revealReply(before, next) {
+  // A move made during the pause replaces the answer still waiting to be shown.
+  clearTimeout(revealTimer);
   var mineUntil = before.messages.length;
   while (mineUntil < next.messages.length && next.messages[mineUntil].mine) mineUntil++;
   if (mineUntil === next.messages.length) { drawThread(next); focusComposer(); return; }
 
+  var mineNew = next.messages.slice(before.messages.length, mineUntil);
   var shown = next.messages.slice(0, mineUntil).map(function(m, i) {
     // Until the answer arrives, the visitor's new offer is still waiting.
     return i >= before.messages.length && m.kind === 'offer' ? Object.assign({}, m, { status: 'pending' }) : m;
   });
+  // A price the visitor accepted, or a way to pay they picked, shows at once; one the other person settled waits for the answer.
+  var iAgreed = mineNew.some(function(m) { return m.kind === 'event' && m.event === 'accepted'; });
+  var iPaid = mineNew.some(function(m) { return m.kind === 'payment'; });
   drawThread(Object.assign({}, next, {
-    agreedPrice: before.agreedPrice, agreedAt: before.agreedAt, paymentMethod: before.paymentMethod, messages: shown,
+    agreedPrice: iAgreed ? next.agreedPrice : before.agreedPrice,
+    agreedAt: iAgreed ? next.agreedAt : before.agreedAt,
+    paymentMethod: iPaid ? next.paymentMethod : before.paymentMethod,
+    messages: shown,
   }), true);
   focusComposer();
-  setTimeout(function() { drawThread(next); focusComposer(); }, prefersReducedMotion() ? 400 : 1200);
+  revealTimer = setTimeout(function() { drawThread(next); focusComposer(); }, prefersReducedMotion() ? 400 : 1200);
 }
 
 function focusComposer() {
