@@ -348,7 +348,9 @@ h3 { font-size: 1.05rem; }
 .nav-toggle[aria-expanded="true"] span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
 
 /* --- Layout --- */
-.page { padding-top: 68px; min-height: 100vh; min-height: 100dvh; animation: fadeIn 0.35s ease-out; }
+.page { padding-top: 68px; min-height: 100vh; min-height: 100dvh; }
+/* Animate the content, never the nav: every route re-renders the nav, and a fading nav makes each click feel like a full page load. */
+.page > :not(.nav) { animation: fadeIn 0.35s ease-out; }
 .page-full { padding-top: 0; }
 .container { max-width: 1200px; margin: 0 auto; padding: 0 2rem; }
 
