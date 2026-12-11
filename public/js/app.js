@@ -42,9 +42,8 @@ var NYC = { lat: 40.7128, lng: -74.006 };
 var currentMap = null;
 function destroyMap() { if (currentMap) { currentMap.remove(); currentMap = null; } }
 
-// OpenStreetMap tiles, muted to a quiet grey in CSS (.map-tiles) so the price
-// pills carry the colour. CARTO's keyless Positron tiles were the plan, but they
-// now come back watermarked "API key required".
+// OpenStreetMap tiles in their own colours. CARTO's keyless Positron tiles were
+// the plan, but they now come back watermarked "API key required".
 function baseMap(id, options) {
   var motion = prefersReducedMotion()
     ? { zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false }
@@ -363,13 +362,20 @@ function landingPage() {
   if (state.user) { router.navigate('/browse'); return; }
   render(
     '<div class="page page-full">' +
-      '<div class="hero"><div class="hero-inner">' +
+      '<div class="hero">' +
+        // NYC street footage, faint behind the hero. Left out under reduced motion,
+        // so those visitors never download it.
+        (prefersReducedMotion() ? '' :
+          '<video class="hero-video" playsinline autoplay muted loop aria-hidden="true">' +
+            '<source src="/videos/nyc.mp4" type="video/mp4">' +
+          '</video>') +
+        '<div class="hero-inner">' +
         '<div class="hero-content">' +
           '<div class="hero-badge"><span class="hero-badge-dot"></span> Local marketplace</div>' +
           '<h1 class="hero-title">Buy & Sell<br><span class="hero-title-accent">Around You</span></h1>' +
           '<p class="hero-subtitle">The easiest way to find great deals in your neighborhood. Browse listings on a live map, connect with sellers, and score amazing bargains.</p>' +
           '<div class="hero-ctas">' +
-            '<a href="#/signup" class="btn btn-coral btn-lg">Get Started</a>' +
+            '<a href="#/signup" class="btn btn-pink btn-lg">Get Started</a>' +
             '<a href="#/login" class="btn btn-outline btn-lg">Log In</a>' +
           '</div>' +
           '<button class="btn demo-btn" id="heroDemo">or try a demo account</button>' +
@@ -383,21 +389,21 @@ function landingPage() {
           '<div class="how-steps">' +
             '<div class="how-step">' +
               '<div class="how-step-icon">' +
-                '<svg width="24" height="24" fill="none" stroke="#E8613C" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
+                '<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
               '</div>' +
               '<h3>Browse</h3>' +
               '<p>Explore items listed by sellers near you, all plotted on a live interactive map.</p>' +
             '</div>' +
             '<div class="how-step">' +
               '<div class="how-step-icon">' +
-                '<svg width="24" height="24" fill="none" stroke="#E8613C" stroke-width="2" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>' +
+                '<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>' +
               '</div>' +
               '<h3>Connect</h3>' +
               '<p>View details and contact sellers directly. Save your favorites to come back later.</p>' +
             '</div>' +
             '<div class="how-step">' +
               '<div class="how-step-icon">' +
-                '<svg width="24" height="24" fill="none" stroke="#E8613C" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>' +
+                '<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>' +
               '</div>' +
               '<h3>BarGain</h3>' +
               '<p>Negotiate and close deals with people in your area. No fees, no middleman.</p>' +
@@ -438,7 +444,7 @@ function loginPage() {
             '<label class="form-label" for="loginPassword">Password</label>' +
             '<input class="form-input" id="loginPassword" name="password" type="password" placeholder="Enter your password" required>' +
           '</div>' +
-          '<button class="btn btn-coral" type="submit" style="width:100%">Log In</button>' +
+          '<button class="btn btn-pink" type="submit" style="width:100%">Log In</button>' +
         '</form>' +
         '<button class="btn btn-outline btn-sm" id="loginDemo" style="width:100%;margin-top:0.75rem">Try Demo Account</button>' +
         '<p class="auth-footer">Don\'t have an account? <a href="#/signup">Sign up</a></p>' +
@@ -488,7 +494,7 @@ function signupPage() {
             '<input class="form-input" id="signupTel" name="tel" type="tel" placeholder="Your phone number"></div>' +
           '<div class="form-group"><label class="form-label" for="signupPassword">Password</label>' +
             '<input class="form-input" id="signupPassword" name="password" type="password" placeholder="Create a password" required></div>' +
-          '<button class="btn btn-coral" type="submit" style="width:100%">Create Account</button>' +
+          '<button class="btn btn-pink" type="submit" style="width:100%">Create Account</button>' +
         '</form>' +
         '<p class="auth-footer">Already have an account? <a href="#/login">Log in</a></p>' +
       '</div>' +
@@ -552,7 +558,7 @@ function resultsPage(opts) {
       var byId = {};
       var shown = {};   // listings the category filter lets through
       var groupOf = {}; // listing id -> the merged pill it is inside, if any
-      var activeId = null; // the listing whose pill was clicked, kept coral through regroups
+      var activeId = null; // the listing whose pill was clicked, kept pink through regroups
       var groups = L.layerGroup().addTo(map);
       listings.forEach(function(l) {
         if (!hasCoords(l)) return;
@@ -629,7 +635,7 @@ function resultsPage(opts) {
       getLocation().then(function(loc) {
         if (loc.fallback || currentMap !== map) return;
         L.circleMarker([loc.lat, loc.lng], {
-          radius: 6, weight: 2, color: '#FFFFFF', fillColor: '#2D2A26', fillOpacity: 1, interactive: false,
+          radius: 6, weight: 2, color: '#FFFFFF', fillColor: '#2F6BF0', fillOpacity: 1, interactive: false,
         }).addTo(map);
         if (!shownIds().length) map.setView([loc.lat, loc.lng], 12);
       });
@@ -762,7 +768,7 @@ function listingDetailPage(params) {
               '<h1 class="detail-title">' + escapeHtml(l.title) + '</h1>' +
               '<p class="detail-price">' + escapeHtml(formatPrice(l.price)) + '</p>' +
               (state.user
-                ? '<button class="btn btn-coral btn-block" id="favBtn"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">' + HEART_PATH + '</svg> Save</button>'
+                ? '<button class="btn btn-pink btn-block" id="favBtn"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">' + HEART_PATH + '</svg> Save</button>'
                 : '<a href="#/login" class="btn btn-outline btn-block">Log in to Save</a>') +
               '<dl class="seller">' +
                 '<div><dt>Seller</dt><dd>' + escapeHtml(l.username) + '</dd></div>' +
@@ -850,7 +856,7 @@ var sellPage = requireAuth(function() {
             '</label>' +
             '<div id="imagePreview" class="image-preview"></div>' +
           '</div>' +
-          '<button class="btn btn-coral" type="submit" style="width:100%">Publish Listing</button>' +
+          '<button class="btn btn-pink" type="submit" style="width:100%">Publish Listing</button>' +
         '</form>' +
       '</div></div></section>' +
     '</div>',
@@ -960,7 +966,7 @@ var editPage = requireAuth(function(params) {
             '<div class="form-group"><label class="form-label" for="editCategory">Category</label>' +
               '<select class="form-select" id="editCategory" name="category" required>' + categoryOptions(l.category) + '</select></div>' +
             '<div class="form-actions">' +
-              '<button class="btn btn-coral" type="submit" style="flex:1">Update Listing</button>' +
+              '<button class="btn btn-pink" type="submit" style="flex:1">Update Listing</button>' +
               '<a href="#/profile" class="btn btn-outline">Cancel</a>' +
             '</div>' +
           '</form>';
@@ -1008,7 +1014,7 @@ var profilePage = requireAuth(function() {
           '<div id="tabContent">' +
             '<div id="tab-listings">' +
               (listings.length === 0
-                ? '<div class="empty"><p>You haven\'t listed anything yet.</p><a href="#/sell" class="btn btn-coral" style="margin-top:1rem">Create Listing</a></div>'
+                ? '<div class="empty"><p>You haven\'t listed anything yet.</p><a href="#/sell" class="btn btn-pink" style="margin-top:1rem">Create Listing</a></div>'
                 : listings.map(function(l) {
                     return '<div class="profile-listing-card"><div class="profile-listing-info">' +
                       '<h3>' + escapeHtml(l.title) + '</h3>' +
@@ -1022,7 +1028,7 @@ var profilePage = requireAuth(function() {
             '</div>' +
             '<div id="tab-favorites" style="display:none">' +
               (favs.length === 0
-                ? '<div class="empty"><p>No favorites yet.</p><a href="#/browse" class="btn btn-coral" style="margin-top:1rem">Browse Listings</a></div>'
+                ? '<div class="empty"><p>No favorites yet.</p><a href="#/browse" class="btn btn-pink" style="margin-top:1rem">Browse Listings</a></div>'
                 : favs.map(function(f) {
                     var isObj = typeof f === 'object' && f;
                     return '<div class="profile-listing-card"><div class="profile-listing-info">' +
@@ -1089,21 +1095,21 @@ function aboutPage() {
         '<div class="how-steps" style="margin-top:2rem">' +
           '<div class="how-step">' +
             '<div class="how-step-icon">' +
-              '<svg width="24" height="24" fill="none" stroke="#E8613C" stroke-width="2" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>' +
+              '<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>' +
             '</div>' +
             '<h3>Browse</h3>' +
             '<p>Search and browse listings from sellers near you. Save your favorites and track items you love.</p>' +
           '</div>' +
           '<div class="how-step">' +
             '<div class="how-step-icon">' +
-              '<svg width="24" height="24" fill="none" stroke="#E8613C" stroke-width="2" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>' +
+              '<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>' +
             '</div>' +
             '<h3>Sell</h3>' +
             '<p>List your items in seconds. Your listing appears on the map and is instantly visible to nearby buyers.</p>' +
           '</div>' +
           '<div class="how-step">' +
             '<div class="how-step-icon">' +
-              '<svg width="24" height="24" fill="none" stroke="#E8613C" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>' +
+              '<svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>' +
             '</div>' +
             '<h3>BarGain</h3>' +
             '<p>Connect directly with buyers and sellers. No middleman, no fees &mdash; just great deals in your community.</p>' +

@@ -16,14 +16,14 @@ BarGain was rebuilt from a 2016 Express/EJS/MongoDB app into a modern single-pag
 - **Frontend**: Vanilla HTML/CSS/JS SPA with hash-based routing, served as static files by Express
 - **Backend**: Express 4 JSON REST API (`/api/*` endpoints)
 - **Database**: MongoDB 6.x via MongoDB Atlas (free tier), connection pooling
-- **Maps**: Leaflet + OpenStreetMap tiles, muted to grey in CSS (no API key needed)
+- **Maps**: Leaflet + OpenStreetMap tiles, in their own colours (no API key needed)
 - **Geolocation**: Browser-native `navigator.geolocation` (replaced server-side Google API)
 - **Deployment**: Render Web Service (auto-deploy on push to master)
 
 ## Design System
 
-### Direction: warm, quiet marketplace
-Sand background, charcoal text, one coral accent. The photos and the prices carry the colour; everything else stays calm. The live tokens are in `:root` at the top of `public/css/styles.css`.
+### Direction: stoop sale
+The neon price stickers from a stoop sale (pink, yellow, green, blue) on a cool white, with deep grape ink for text. Chosen 2026-12-11 so BarGain no longer shares the orange, cream and ink of alextong.me. The live tokens are in `:root` at the top of `public/css/styles.css`.
 
 ### Typography
 - **Display**: Sora (600–800) for headings, card titles and prices. Large headings run tight: `letter-spacing: -0.04em` to `-0.045em`.
@@ -32,31 +32,39 @@ Sand background, charcoal text, one coral accent. The photos and the prices carr
 ### Colour tokens
 | Token | Value | Usage |
 |---|---|---|
-| `--sand` | `#FAF8F5` | Page background |
-| `--sand-dark` | `#F0EDE8` | Image wells, skeletons, nav hover |
+| `--paper` | `#F7F5FC` | Page background |
+| `--paper-dark` | `#EEEAF8` | Image wells, skeletons, nav hover |
 | `--white` | `#FFFFFF` | Cards, inputs, the buy box |
-| `--coral` | `#E8613C` | Primary button, prices, active states |
-| `--coral-hover` | `#D4522F` | Primary button hover, link hover |
-| `--charcoal` | `#2D2A26` | Text, focus ring, outline-button hover |
-| `--charcoal-light` | `#4A4641` | Secondary text, nav links |
-| `--slate` | `#7A756E` | Labels, categories, hints |
-| `--border` | `#E5E0DA` | 1px borders |
-| `--border-light` | `#EFECE8` | Dividers |
+| `--pink` | `#D4145A` | Primary button, prices, active states |
+| `--pink-hover` | `#B00F4A` | Primary button hover, link hover |
+| `--pink-soft` | `#FFE3EE` | First step-icon tile |
+| `--yellow` | `#FFD23F` | Map price pills (the price stickers) |
+| `--yellow-soft` | `#FFF5CC` | Second step-icon tile |
+| `--green` | `#12A15E` | The hero badge dot |
+| `--green-soft` | `#DDF5E8` | Third step-icon tile |
+| `--blue` | `#2F6BF0` | The "you are here" dot |
+| `--ink` | `#231942` | Text, focus ring, outline-button hover |
+| `--ink-light` | `#43376A` | Secondary text, nav links |
+| `--muted` | `#6E6789` | Labels, categories, hints |
+| `--border` | `#E2DDF0` | 1px borders |
+| `--border-light` | `#ECE9F6` | Dividers |
+
+Pink passes 4.5:1 as text on both `--paper` and white, and white text passes on it.
 
 ### The four rules
-1. **Coral is rationed.** Only on the primary button, prices, active states (selected chip, active price pill, selected thumbnail) and small marks such as the step icons. No coral background washes anywhere.
-2. **One shadow, for things that float.** `--shadow-float: 0 10px 30px rgba(45,42,38,0.08), 0 1px 3px rgba(45,42,38,0.05)` on the toast, map popups, the sticky buy box, the open mobile menu and the corner links. Everything else is flat with a 1px border. Nothing lifts on hover.
+1. **Each colour has a job.** Pink on the primary button, prices and active states (selected chip, active price pill, selected thumbnail); yellow on the map's price pills; blue only for "you are here"; the soft tints only behind the step icons. No colour washes behind text.
+2. **One shadow, for things that float.** `--shadow-float: 0 10px 30px rgba(35,25,66,0.10), 0 1px 3px rgba(35,25,66,0.06)` on the toast, map popups, the sticky buy box, the open mobile menu and the corner links. Everything else is flat with a 1px border. Nothing lifts on hover.
 3. **Hover only where there is a mouse, and always mirrored on focus.** Every hover effect sits in one `@media (hover: hover) and (pointer: fine)` block, and each has the same look on `:focus-visible`. Touch screens never get a stuck hover.
-4. **One focus ring.** `:focus-visible { outline: 2px solid var(--charcoal); outline-offset: 2px; }`, charcoal so it shows on coral buttons and on the grey map. Form fields draw their own: coral border plus `0 0 0 3px rgba(232,97,60,0.22)`.
+4. **One focus ring.** `:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }`, ink so it shows on pink buttons and on the map. Form fields draw their own: pink border plus `0 0 0 3px rgba(212,20,90,0.22)`.
 
 ### Key patterns
 - **Split map (browse and search).** At 1024px and wider the results sit in a list column with a sticky map on the right (40%); below that the map stacks above the list. A count heading and category chips sit over the grid.
-- **Price pills.** Map markers are `L.divIcon`s with a 0×0 icon and a pill centred on the point by CSS. Hovering or focusing a card lights its pill coral; clicking a pill marks and scrolls to its card. Pills that would overlap merge into one ("$85 +3", the lowest price and how many more), worked out again on every zoom; clicking a merged pill zooms in until its pills come apart, without letting any leave the map. Below zoom 16 only; Enter and Space press a pill, since Leaflet 1.9's own Enter handling never reaches the click.
-- **Muted map tiles.** OpenStreetMap tiles with `filter: grayscale(1) contrast(0.68) brightness(1.14)` (`.map-tiles`), so the pills carry the colour. CARTO's Positron tiles were the plan, but CARTO now returns "API key required" tiles without a key.
+- **Price pills.** Map markers are `L.divIcon`s with a 0×0 icon and a pill centred on the point by CSS. Pills are yellow, like price stickers. Hovering or focusing a card lights its pill pink; clicking a pill marks and scrolls to its card. Pills that would overlap merge into one ("$85 +3", the lowest price and how many more), worked out again on every zoom; clicking a merged pill zooms in until its pills come apart, without letting any leave the map. Below zoom 16 only; Enter and Space press a pill, since Leaflet 1.9's own Enter handling never reaches the click.
+- **Map tiles in colour.** Plain OpenStreetMap tiles. They were greyed with a CSS filter until 2026-12-11; the yellow pills with an ink border stand out on the coloured map. CARTO's Positron tiles were the plan, but CARTO now returns "API key required" tiles without a key.
 - **Listing page.** Large 4:3 gallery with thumbnails, beside a buy box that sticks only when the window is at least 800px tall (a sticky box taller than the window would hide its own bottom).
 - **Skeletons, not spinners,** on browse, search, the listing page and the profile, with `aria-busy` and hidden "Loading…" text.
 - **Photo dropzone** on the sell form: the real file input stays focusable; its label is the drop target.
-- **Landing hero.** Two columns at 1024px and wider: the pitch on the left, a CSS-only map fragment with real demo listings floating over it on the right, sized in container query units so it scales down to phones.
+- **Landing hero.** Two columns at 1024px and wider: the pitch on the left, a CSS-only map fragment (in OpenStreetMap's colours) with real demo listings floating over it on the right, sized in container query units so it scales down to phones. NYC street footage (`public/videos/nyc.mp4`, 854px wide, no audio, about 4 MB) plays behind the whole hero at 6% opacity; it is left out of the page under reduced motion.
 
 ### Motion
 Short entrance fades only. Under `prefers-reduced-motion: reduce`, animations and transitions drop to ~0, smooth scrolling turns off, skeletons stop pulsing, and Leaflet's zoom, fade and marker animations are switched off.
@@ -74,7 +82,7 @@ Chose vanilla JS over React/Vue because:
 Switched from Google Maps to Leaflet + OpenStreetMap because:
 - No API key required (the old Google key was hardcoded in source)
 - Free with no usage limits
-- OSM tiles greyed in CSS keep the map quiet so the price pills stand out
+- OSM tiles need no styling: the yellow price pills stand out on them as they are
 - Shows breadth of mapping library experience (Google Maps on other projects)
 
 ### Hash Routing vs History API
