@@ -181,7 +181,7 @@ function Router() {
   var self = this;
   window.addEventListener('hashchange', function() { self.resolve(); });
 }
-Router.prototype.on = function(pattern, handler) { this.routes.push({ pattern: pattern, handler: handler }); return this; };
+Router.prototype.on = function(pattern, handler, title) { this.routes.push({ pattern: pattern, handler: handler, title: title }); return this; };
 Router.prototype.navigate = function(path) { location.hash = path; };
 Router.prototype.resolve = function() {
   destroyMap();
@@ -190,6 +190,7 @@ Router.prototype.resolve = function() {
   // and send a link that only changed the hash back to /.
   if (location.pathname !== '/' && location.pathname !== '/index.html') {
     if (location.hash) { location.replace('/' + location.hash); return; }
+    setTitle('Page not found');
     notFoundPage();
     return;
   }
@@ -203,10 +204,15 @@ Router.prototype.resolve = function() {
   }
   for (var i = 0; i < this.routes.length; i++) {
     var params = this._match(this.routes[i].pattern, path);
-    if (params) { this.routes[i].handler(params, query); return; }
+    if (params) { setTitle(this.routes[i].title); this.routes[i].handler(params, query); return; }
   }
+  setTitle('Page not found');
   notFoundPage();
 };
+// The tab title names the page, so a screen reader and the history list can tell pages apart.
+function setTitle(page) {
+  document.title = page ? page + ' — BarGain' : 'BarGain — The Marketplace Around You';
+}
 Router.prototype._match = function(pattern, path) {
   var pp = pattern.split('/'), hp = path.split('/');
   if (pp.length !== hp.length) return null;
@@ -830,6 +836,7 @@ function listingDetailPage(params) {
     async function() {
       try {
         var l = await API.getListing(params.id);
+        setTitle(l.title);
         var watching = l.favoriteUsers ? l.favoriteUsers.length : 0;
         var located = hasCoords(l);
         var sellerName = l.sellerName || l.username;
@@ -1532,17 +1539,17 @@ function notFoundPage() {
 var router = new Router();
 router
   .on('/', landingPage)
-  .on('/login', loginPage)
-  .on('/signup', signupPage)
-  .on('/browse', browsePage)
-  .on('/search', searchPage)
-  .on('/listing/:id', listingDetailPage)
-  .on('/sell', sellPage)
-  .on('/edit/:id', editPage)
-  .on('/messages', messagesPage)
-  .on('/messages/:id', threadPage)
-  .on('/profile', profilePage)
-  .on('/about', aboutPage);
+  .on('/login', loginPage, 'Log in')
+  .on('/signup', signupPage, 'Sign up')
+  .on('/browse', browsePage, 'Browse')
+  .on('/search', searchPage, 'Search')
+  .on('/listing/:id', listingDetailPage, 'Listing')
+  .on('/sell', sellPage, 'Sell')
+  .on('/edit/:id', editPage, 'Edit listing')
+  .on('/messages', messagesPage, 'Messages')
+  .on('/messages/:id', threadPage, 'Conversation')
+  .on('/profile', profilePage, 'Account')
+  .on('/about', aboutPage, 'About');
 
 (async function init() {
   try { state.user = await API.me(); } catch (e) { /* not logged in */ }
