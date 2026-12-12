@@ -1,8 +1,7 @@
 // HTTP tests for the /api routes. The app runs on an ephemeral port against
-// the in-memory store, so no database and no network are needed.
-delete process.env.MONGODB_URI; // never reach for a real cluster from a test
-process.env.NODE_ENV = 'test'; // session cookie is HTTPS-only in production
-
+// the in-memory store, or a real MongoDB when TEST_MONGODB_URI is set (see
+// testStore.js).
+const { openStore, closeStore } = require('./testStore');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -15,14 +14,16 @@ let server;
 let base;
 
 before(async () => {
+  await openStore();
   server = app.listen(0);
   await new Promise(resolve => server.once('listening', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
-after(() => {
+after(async () => {
   server.close();
   server.closeAllConnections();
+  await closeStore();
 });
 
 // A small client that keeps the session cookie between calls, like a browser.

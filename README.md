@@ -40,7 +40,7 @@ Then open http://localhost:3000. Set `MONGODB_URI` (and optionally `DB_NAME`) to
 npm test
 ```
 
-The tests use Node's built-in test runner and need no database or network. They cover the in-memory store's query and update operators, the demo seed and the sample sellers with their photo credits, the sandboxes (expiry and the one-time reset of shared data), messaging (auto-replies, offers and counters, the agreed price, picking a way to pay, conversations kept private to a sandbox), and the `/api` routes over HTTP: signup, login and logout, search, nearest-first listings, creating listings, seller-only edit and delete, favorites, and bad input (refused with a 4xx, nothing saved). GitHub Actions runs them on every push and pull request.
+The tests use Node's built-in test runner and need no database or network. They cover the in-memory store's query and update operators, the demo seed and the sample sellers with their photo credits, the sandboxes (expiry and the one-time reset of shared data), messaging (auto-replies, offers and counters, the agreed price, picking a way to pay, conversations kept private to a sandbox), and the `/api` routes over HTTP: signup, login and logout, search, nearest-first listings, creating listings, seller-only edit and delete, favorites, and bad input (refused with a 4xx, nothing saved). GitHub Actions runs them on every push and pull request, then runs the HTTP tests a second time against a real MongoDB, to show the in-memory store behaves like the driver. To do that locally, set `TEST_MONGODB_URI` (for example `mongodb://localhost:27017`); the tests use a database of their own and drop it at the end.
 
 ## Built with
 

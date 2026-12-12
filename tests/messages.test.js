@@ -1,8 +1,6 @@
 // HTTP tests for messaging, agreed prices and the (pretend) ways to pay, run
-// against the in-memory store like api.test.js.
-delete process.env.MONGODB_URI;
-process.env.NODE_ENV = 'test';
-
+// against the in-memory store or a real MongoDB, like api.test.js.
+const { openStore, closeStore } = require('./testStore');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const app = require('../server');
@@ -11,14 +9,16 @@ let server;
 let base;
 
 before(async () => {
+  await openStore();
   server = app.listen(0);
   await new Promise(resolve => server.once('listening', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
-after(() => {
+after(async () => {
   server.close();
   server.closeAllConnections();
+  await closeStore();
 });
 
 function client() {
