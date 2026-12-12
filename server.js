@@ -47,9 +47,10 @@ app.get('/uploads/:file', async (req, res) => {
   }
 });
 
-// SPA fallback
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+// Every page is / with its route in the hash, so any other path is missing:
+// a 404, with the app's own not-found page.
+app.use((req, res) => {
+  res.status(404).sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 // Listen only when run directly (node server.js); tests import the app instead.

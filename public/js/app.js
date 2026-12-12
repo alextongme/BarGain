@@ -185,6 +185,14 @@ Router.prototype.on = function(pattern, handler) { this.routes.push({ pattern: p
 Router.prototype.navigate = function(path) { location.hash = path; };
 Router.prototype.resolve = function() {
   destroyMap();
+  // Every page lives under / with its route in the hash. The server answers
+  // any other path with this page and a 404 status: show the missing page,
+  // and send a link that only changed the hash back to /.
+  if (location.pathname !== '/' && location.pathname !== '/index.html') {
+    if (location.hash) { location.replace('/' + location.hash); return; }
+    notFoundPage();
+    return;
+  }
   var hash = location.hash.slice(1) || '/';
   var parts = hash.split('?');
   var path = parts[0];
@@ -197,7 +205,7 @@ Router.prototype.resolve = function() {
     var params = this._match(this.routes[i].pattern, path);
     if (params) { this.routes[i].handler(params, query); return; }
   }
-  if (this.routes[0]) this.routes[0].handler({}, {});
+  notFoundPage();
 };
 Router.prototype._match = function(pattern, path) {
   var pp = pattern.split('/'), hp = path.split('/');
@@ -1501,6 +1509,18 @@ function aboutPage() {
             '<p>Connect directly with buyers and sellers. No middleman, no fees &mdash; just great deals in your community.</p>' +
           '</div>' +
         '</div>' +
+      '</div></section>' +
+    '</div>'
+  );
+}
+
+function notFoundPage() {
+  render(
+    '<div class="page">' + navbar('') +
+      '<section class="about-page"><div class="container">' +
+        '<h1>Page not found</h1>' +
+        '<p class="lead" style="margin-bottom:1.5rem">There is nothing at this address.</p>' +
+        '<p style="text-align:center"><a href="/#/browse" class="btn btn-pink">Browse listings</a></p>' +
       '</div></section>' +
     '</div>'
   );

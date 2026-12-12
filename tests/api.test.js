@@ -492,7 +492,7 @@ test('search refuses a repeated or nested q', async () => {
   assert.equal((await request('GET', '/api/listings/search')).status, 200);
 });
 
-test('an unknown /api path answers 404 in JSON, and other paths still get the page', async () => {
+test('an unknown /api path answers 404 in JSON, and any other unknown path a 404 page', async () => {
   const request = client();
 
   for (const method of ['GET', 'POST', 'PUT', 'DELETE']) {
@@ -501,9 +501,13 @@ test('an unknown /api path answers 404 in JSON, and other paths still get the pa
     assert.deepEqual(res.body, { error: 'Not found' });
   }
 
-  const page = await request('GET', '/some/page');
-  assert.equal(page.status, 200);
-  assert.match(page.body, /<html/i);
+  const home = await request('GET', '/');
+  assert.equal(home.status, 200);
+  assert.match(home.body, /<html/i);
+
+  const missing = await request('GET', '/some/page');
+  assert.equal(missing.status, 404);
+  assert.match(missing.body, /<html/i);
 });
 
 test('a refused upload answers 400 and leaves no file behind', async () => {
