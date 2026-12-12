@@ -123,6 +123,7 @@ Kept session-based auth instead of switching to JWT because:
 
 | Method   | Path                    | Auth | Description              |
 |----------|-------------------------|------|--------------------------|
+| `GET`    | `/api/health`           | No   | 200 once the server is up, no database call (Render's health check) |
 | `GET`    | `/api/me`               | Yes  | Current user             |
 | `POST`   | `/api/auth/login`       | No   | Log in                   |
 | `POST`   | `/api/auth/signup`      | No   | Create account           |

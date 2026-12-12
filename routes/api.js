@@ -205,6 +205,18 @@ function signIn(req, user) {
 }
 
 // =====================
+//   HEALTH
+// =====================
+
+// Answers as soon as the server is up, with no database call: Render's health
+// check uses it, and alextong.me's /work card calls it to wake the server
+// before a visitor clicks through.
+router.get('/health', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true });
+});
+
+// =====================
 //   AUTH
 // =====================
 

@@ -520,6 +520,15 @@ test('search refuses a repeated or nested q', async () => {
   assert.equal((await request('GET', '/api/listings/search')).status, 200);
 });
 
+test('GET /api/health answers 200, uncached, without starting a session', async () => {
+  const res = await fetch(base + '/api/health');
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true });
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal(res.headers.get('set-cookie'), null);
+});
+
 test('an unknown /api path answers 404 in JSON, and any other unknown path a 404 page', async () => {
   const request = client();
 
