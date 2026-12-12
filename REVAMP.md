@@ -15,7 +15,7 @@ BarGain was rebuilt from a 2016 Express/EJS/MongoDB app into a modern single-pag
 ### After
 - **Frontend**: Vanilla HTML/CSS/JS SPA with hash-based routing, served as static files by Express
 - **Backend**: Express 4 JSON REST API (`/api/*` endpoints)
-- **Database**: MongoDB 6.x via MongoDB Atlas (free tier), connection pooling
+- **Database**: MongoDB via MongoDB Atlas (free tier) with the native driver 7, connection pooling; an in-memory stand-in when no database is set or reachable
 - **Maps**: Leaflet + OpenStreetMap tiles, in their own colours (no API key needed)
 - **Geolocation**: Browser-native `navigator.geolocation` (replaced server-side Google API)
 - **Deployment**: Render Web Service (auto-deploy on push to master)
@@ -79,7 +79,7 @@ Short entrance fades only. Under `prefers-reduced-motion: reduce`, animations an
 ### Vanilla JS vs Framework
 Chose vanilla JS over React/Vue because:
 - No build step needed — deploy as-is
-- ~20KB total JS vs 40-100KB+ for a framework
+- No framework runtime to ship: the app's own JS is about 86 KB, unminified and served as written
 - The app has ~10 pages with simple interactions — a framework adds complexity without proportional benefit
 - Better portfolio signal: shows you can build without framework scaffolding
 
@@ -126,6 +126,7 @@ Kept session-based auth instead of switching to JWT because:
 | `GET`    | `/api/me`               | Yes  | Current user             |
 | `POST`   | `/api/auth/login`       | No   | Log in                   |
 | `POST`   | `/api/auth/signup`      | No   | Create account           |
+| `POST`   | `/api/auth/demo`        | No   | Sign in to a private copy of the demo account |
 | `POST`   | `/api/auth/logout`      | No   | Log out                  |
 | `GET`    | `/api/listings`         | No   | All listings             |
 | `GET`    | `/api/listings/search`  | No   | Search by title          |
