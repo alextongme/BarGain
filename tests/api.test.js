@@ -27,10 +27,15 @@ after(async () => {
 });
 
 // A small client that keeps the session cookie between calls, like a browser.
+// Each client is a visitor at its own address, as Render's proxy reports it
+// in X-Forwarded-For, so the sign-in rate limit counts them apart.
+let clientCount = 0;
 function client() {
   let cookie = '';
-  return async function request(method, path, body) {
-    const headers = {};
+  const n = ++clientCount;
+  const address = `10.0.${Math.floor(n / 256)}.${n % 256}`;
+  async function request(method, path, body) {
+    const headers = { 'x-forwarded-for': address };
     if (cookie) headers.cookie = cookie;
     const isForm = body instanceof FormData;
     if (body !== undefined && !isForm) headers['content-type'] = 'application/json';
@@ -43,8 +48,10 @@ function client() {
     if (setCookie) cookie = setCookie.split(';')[0];
     const text = await res.text();
     const isJson = (res.headers.get('content-type') || '').includes('application/json');
-    return { status: res.status, body: isJson ? JSON.parse(text) : text };
-  };
+    return { status: res.status, headers: res.headers, body: isJson ? JSON.parse(text) : text };
+  }
+  request.cookie = () => cookie;
+  return request;
 }
 
 let userCount = 0;
@@ -206,6 +213,36 @@ test('logout ends the session', async () => {
 
   assert.equal((await request('POST', '/api/auth/logout')).status, 204);
   assert.equal((await request('GET', '/api/me')).status, 401);
+});
+
+test('signing in again gives a new session id, and the old one stops working', async () => {
+  const { request, username } = await signedInUser();
+  const before = request.cookie();
+
+  const again = await request('POST', '/api/auth/login', { username, password: 'correct horse' });
+  assert.equal(again.status, 200);
+  assert.notEqual(request.cookie(), before);
+  assert.equal((await request('GET', '/api/me')).status, 200);
+  const stale = await fetch(base + '/api/me', { headers: { cookie: before } });
+  assert.equal(stale.status, 401);
+});
+
+test('sign-in, signup and the demo share a limit of 30 tries per address', async () => {
+  const request = client();
+  const wrong = { username: 'nobody-here', password: 'wrong password' };
+
+  for (let i = 0; i < 30; i++) {
+    assert.equal((await request('POST', '/api/auth/login', wrong)).status, 401);
+  }
+  const limited = await request('POST', '/api/auth/login', wrong);
+  assert.equal(limited.status, 429);
+  assert.match(limited.body.error, /Too many sign-in attempts/);
+  assert.ok(Number(limited.headers.get('retry-after')) > 0);
+  assert.equal((await request('POST', '/api/auth/demo')).status, 429);
+  assert.equal((await request('POST', '/api/auth/signup', { username: 'late-comer', password: 'correct horse' })).status, 429);
+
+  // Another address is not held back.
+  assert.equal((await client()('POST', '/api/auth/login', wrong)).status, 401);
 });
 
 test('demo login signs in to a private copy of the demo user', async () => {

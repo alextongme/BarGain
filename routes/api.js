@@ -10,6 +10,7 @@ const { ensureDemoData } = require('../lib/seed');
 const { UPLOADS_DIR, visibleListings, removeListingPhotos, expireSandboxes, cloneSeedUser } = require('../lib/sandbox');
 const messages = require('../lib/messages');
 const { toPoint, withLocation } = require('../lib/geo');
+const { rateLimit } = require('../lib/rateLimit');
 
 const SALT_ROUNDS = 10;
 
@@ -238,8 +239,10 @@ async function authenticate(req, res, next) {
   }
 }
 
-// Start a session for a sandboxed user and return them without the hash.
-function signIn(req, user) {
+// Start a session for a sandboxed user and return them without the hash. The
+// session gets a new id first, so an id planted before sign-in is worthless.
+async function signIn(req, user) {
+  await new Promise((resolve, reject) => req.session.regenerate(err => (err ? reject(err) : resolve())));
   req.session.userId = String(user._id);
   req.session.sandbox = user.sandbox;
   req.session.clonedFrom = user.clonedFrom;
@@ -262,6 +265,15 @@ router.get('/health', (req, res) => {
 // =====================
 //   AUTH
 // =====================
+
+// Signing in, signing up and the demo button share one limit per address.
+// Each demo click copies the demo account (about 14 rows) and every one of
+// them hashes a password, so a script hammering them is held back.
+const authLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: 'Too many sign-in attempts from your network. Wait a few minutes and try again.',
+});
 
 // A username or password has to be a non-empty string. Anything else (an
 // object, a list) would reach the database query or the hash as it is.
@@ -302,7 +314,7 @@ router.get('/me', authenticate, (req, res) => {
   res.json(user);
 });
 
-router.post('/auth/login', async (req, res) => {
+router.post('/auth/login', authLimit, async (req, res) => {
   try {
     const { username, password } = req.body;
     if (!isText(username) || !isText(password)) {
@@ -314,17 +326,17 @@ router.post('/auth/login', async (req, res) => {
     }
     const db = await getDB();
     let user = await db.collection('users').findOne({ username });
-    if (!user || !bcrypt.compareSync(password, user.password)) {
+    if (!user || !(await bcrypt.compare(password, user.password))) {
       return res.status(401).json({ error: 'Invalid username or password' });
     }
     if (!user.sandbox) user = await cloneSeedUser(db, user);
-    res.json(signIn(req, user));
+    res.json(await signIn(req, user));
   } catch (err) {
     res.status(500).json({ error: 'Login failed' });
   }
 });
 
-router.post('/auth/signup', async (req, res) => {
+router.post('/auth/signup', authLimit, async (req, res) => {
   try {
     const { fullname, username, email, tel, password } = req.body;
     const error = signupError(req.body);
@@ -340,7 +352,7 @@ router.post('/auth/signup', async (req, res) => {
       username,
       email,
       tel,
-      password: bcrypt.hashSync(password, SALT_ROUNDS),
+      password: await bcrypt.hash(password, SALT_ROUNDS),
       favoriteListings: [],
       sandbox: crypto.randomUUID(),
       createdAt: new Date(),
@@ -351,11 +363,11 @@ router.post('/auth/signup', async (req, res) => {
   }
 });
 
-router.post('/auth/demo', async (req, res) => {
+router.post('/auth/demo', authLimit, async (req, res) => {
   try {
     const db = await getDB();
     const user = await cloneSeedUser(db, await ensureDemoData(db));
-    res.json(signIn(req, user));
+    res.json(await signIn(req, user));
   } catch (err) {
     console.error('Demo login error:', err.message);
     res.status(500).json({ error: 'Demo login failed: ' + err.message });

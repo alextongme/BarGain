@@ -118,6 +118,9 @@ Kept session-based auth instead of switching to JWT because:
 | Password in responses       | Included in user objects      | Stripped via destructuring      |
 | DB connections               | New connection per request    | Connection pool (singleton)     |
 | Listing ownership           | No server-side check          | `sellerId` verified on edit/delete |
+| Sign-in guessing           | Unlimited tries               | Login, signup and demo share 30 tries per address per 15 minutes, then 429 (`lib/rateLimit.js`) |
+| Session fixation            | Session id kept across sign-in | `session.regenerate()` on every sign-in |
+| Password hashing            | Synchronous, blocks the server | Async `bcrypt.hash` / `bcrypt.compare` |
 
 ## API Endpoints
 

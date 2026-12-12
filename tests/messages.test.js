@@ -21,10 +21,15 @@ after(async () => {
   await closeStore();
 });
 
+// Each client is a visitor at its own address, so the sign-in rate limit
+// counts them apart (see api.test.js).
+let clientCount = 0;
 function client() {
   let cookie = '';
+  const n = ++clientCount;
+  const address = `10.1.${Math.floor(n / 256)}.${n % 256}`;
   return async function request(method, path, body) {
-    const headers = {};
+    const headers = { 'x-forwarded-for': address };
     if (cookie) headers.cookie = cookie;
     if (body !== undefined) headers['content-type'] = 'application/json';
     const res = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
