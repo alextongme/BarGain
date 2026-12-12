@@ -23,20 +23,51 @@ const storage = multer.diskStorage({
   },
 });
 const MAX_IMAGES = 5;
+const IMAGE_EXTENSIONS = /^\.(jpe?g|png|gif|webp)$/;
+const IMAGE_TYPES = /^image\/(jpeg|png|gif|webp)$/;
+const NOT_AN_IMAGE = 'Only image files are allowed';
 const upload = multer({
   storage,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    const allowed = /jpeg|jpg|png|gif|webp/;
-    if (allowed.test(path.extname(file.originalname).toLowerCase()) && allowed.test(file.mimetype)) {
+    if (IMAGE_EXTENSIONS.test(path.extname(file.originalname).toLowerCase()) && IMAGE_TYPES.test(file.mimetype)) {
       cb(null, true);
     } else {
-      const err = new Error('Only image files are allowed');
+      const err = new Error(NOT_AN_IMAGE);
       err.rejectedUpload = true;
       cb(err);
     }
   },
 });
+
+// The name and type above are whatever the browser sent, so the file's first
+// bytes have to be a JPEG, PNG, GIF or WebP too.
+function looksLikeImage(bytes) {
+  const startsWith = (signature, at = 0) => signature.every((byte, i) => bytes[at + i] === byte);
+  const text = (from, to) => bytes.subarray(from, to).toString('latin1');
+  return startsWith([0xff, 0xd8, 0xff])
+    || startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    || text(0, 6) === 'GIF87a' || text(0, 6) === 'GIF89a'
+    || (text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP');
+}
+
+async function isImageFile(filePath) {
+  const handle = await fs.promises.open(filePath, 'r');
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(12), 0, 12, 0);
+    return looksLikeImage(buffer.subarray(0, bytesRead));
+  } finally {
+    await handle.close();
+  }
+}
+
+// A file that cannot be read counts as not an image.
+async function allImages(files) {
+  for (const file of files || []) {
+    if (!(await isImageFile(file.path).catch(() => false))) return false;
+  }
+  return true;
+}
 
 const UPLOAD_ERRORS = {
   LIMIT_FILE_SIZE: 'Each photo must be 5 MB or smaller',
@@ -44,11 +75,15 @@ const UPLOAD_ERRORS = {
   LIMIT_UNEXPECTED_FILE: 'Up to 5 photos per listing, sent as "images"',
 };
 
-// Run the upload, and answer 400 when a file is turned away (wrong type, too
-// big, too many) instead of letting it fall through as a 500.
+// Run the upload, and answer 400 when a file is turned away (wrong type, not
+// an image inside, too big, too many) instead of letting it fall through as a 500.
 function uploadImages(req, res, next) {
-  upload.array('images', MAX_IMAGES)(req, res, (err) => {
-    if (!err) return next();
+  upload.array('images', MAX_IMAGES)(req, res, async (err) => {
+    if (!err) {
+      if (await allImages(req.files)) return next();
+      await removeUploads(req.files);
+      return res.status(400).json({ error: NOT_AN_IMAGE });
+    }
     if (err.rejectedUpload) return res.status(400).json({ error: err.message });
     if (err instanceof multer.MulterError) {
       return res.status(400).json({ error: UPLOAD_ERRORS[err.code] || 'Upload rejected' });

@@ -283,7 +283,7 @@ test('an uploaded photo is served only to the visitor who uploaded it', async ()
   const form = new FormData();
   form.append('title', 'Lamp with photo');
   form.append('price', '20');
-  form.append('images', new Blob(['not really a png'], { type: 'image/png' }), 'lamp.png');
+  form.append('images', new Blob([PNG_BYTES], { type: 'image/png' }), 'lamp.png');
 
   const created = await a.request('POST', '/api/listings', form);
   assert.equal(created.status, 201);
@@ -364,12 +364,15 @@ test('removing a favorite takes it off the profile and the listing', async () =>
 
 const uploadedFiles = () => fs.readdirSync(UPLOADS_DIR).sort();
 
+// Each file is [name, type, size, first bytes]; by default a tiny PNG.
 function listingForm(files) {
   const form = new FormData();
   form.append('title', 'Lamp');
   form.append('price', '20');
-  for (const [name, type, size = 10] of files) {
-    form.append('images', new Blob([new Uint8Array(size)], { type }), name);
+  for (const [name, type, size = PNG_BYTES.length, header = PNG_BYTES] of files) {
+    const bytes = new Uint8Array(size);
+    bytes.set(header.subarray(0, size));
+    form.append('images', new Blob([bytes], { type }), name);
   }
   return form;
 }
@@ -510,6 +513,9 @@ test('a refused upload answers 400 and leaves no file behind', async () => {
   const refused = {
     'wrong type': [['notes.txt', 'text/plain']],
     'image name, wrong content type': [['photo.png', 'text/html']],
+    'an extension that only starts like an image one': [['photo.jpgx', 'image/jpeg']],
+    'a content type that only contains an image name': [['photo.png', 'text/png']],
+    'image name and type, but not an image inside': [['photo.png', 'image/png', 32, new TextEncoder().encode('<html><script>')]],
     'over 5 MB': [['huge.png', 'image/png', 5 * 1024 * 1024 + 1]],
     'six photos': sixPhotos,
     'a good photo, then a bad file': [['ok.png', 'image/png'], ['notes.txt', 'text/plain']],
@@ -522,6 +528,23 @@ test('a refused upload answers 400 and leaves no file behind', async () => {
   }
   assert.deepEqual((await request('GET', '/api/profile')).body.listings, []);
   assert.deepEqual(uploadedFiles(), before);
+});
+
+test('a JPEG, PNG, GIF and WebP photo are each accepted', async () => {
+  const { request } = await signedInUser();
+  const ascii = text => [...text].map(c => c.charCodeAt(0));
+  const form = listingForm([
+    ['a.jpg', 'image/jpeg', 12, new Uint8Array([0xff, 0xd8, 0xff, 0xe0])],
+    ['b.png', 'image/png'],
+    ['c.gif', 'image/gif', 12, new Uint8Array(ascii('GIF89a'))],
+    ['d.webp', 'image/webp', 12, new Uint8Array(ascii('RIFF\0\0\0\0WEBP'))],
+  ]);
+
+  const created = await request('POST', '/api/listings', form);
+  assert.equal(created.status, 201);
+  const { images } = (await request('GET', `/api/listings/${created.body._id}`)).body;
+  assert.equal(images.length, 4);
+  assert.equal((await request('DELETE', `/api/listings/${created.body._id}`)).status, 204);
 });
 
 test('a listing refused for a bad field does not keep its photo', async () => {
