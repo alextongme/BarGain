@@ -535,15 +535,15 @@ function signupPage() {
         '<div class="auth-error" id="authError"></div>' +
         '<form id="signupForm">' +
           '<div class="form-group"><label class="form-label" for="signupFullname">Full Name</label>' +
-            '<input class="form-input" id="signupFullname" name="fullname" type="text" placeholder="Your full name" required></div>' +
+            '<input class="form-input" id="signupFullname" name="fullname" type="text" placeholder="Your full name" required maxlength="100"></div>' +
           '<div class="form-group"><label class="form-label" for="signupUsername">Username</label>' +
-            '<input class="form-input" id="signupUsername" name="username" type="text" placeholder="Choose a username" required></div>' +
+            '<input class="form-input" id="signupUsername" name="username" type="text" placeholder="Choose a username" required minlength="3" maxlength="30"></div>' +
           '<div class="form-group"><label class="form-label" for="signupEmail">Email</label>' +
-            '<input class="form-input" id="signupEmail" name="email" type="email" placeholder="your@email.com" required></div>' +
+            '<input class="form-input" id="signupEmail" name="email" type="email" placeholder="your@email.com" required maxlength="254"></div>' +
           '<div class="form-group"><label class="form-label" for="signupTel">Phone</label>' +
-            '<input class="form-input" id="signupTel" name="tel" type="tel" placeholder="Your phone number"></div>' +
+            '<input class="form-input" id="signupTel" name="tel" type="tel" placeholder="Your phone number" maxlength="30"></div>' +
           '<div class="form-group"><label class="form-label" for="signupPassword">Password</label>' +
-            '<input class="form-input" id="signupPassword" name="password" type="password" placeholder="Create a password" required></div>' +
+            '<input class="form-input" id="signupPassword" name="password" type="password" placeholder="At least 8 characters" required minlength="8" maxlength="72"></div>' +
           '<button class="btn btn-pink" type="submit" style="width:100%">Create Account</button>' +
         '</form>' +
         '<p class="auth-footer">Already have an account? <a href="#/login">Log in</a></p>' +

@@ -47,8 +47,8 @@ let userCount = 0;
 async function signedInUser() {
   const username = `buyer${++userCount}`;
   const request = client();
-  await request('POST', '/api/auth/signup', { username, password: 'pw', fullname: 'Test Buyer' });
-  assert.equal((await request('POST', '/api/auth/login', { username, password: 'pw' })).status, 200);
+  await request('POST', '/api/auth/signup', { username, password: 'correct horse', fullname: 'Test Buyer' });
+  assert.equal((await request('POST', '/api/auth/login', { username, password: 'correct horse' })).status, 200);
   return request;
 }
 

@@ -106,7 +106,7 @@ test('GET /api/listings/:id returns 404 for an unknown id and 400 for a malforme
 
 test('signup requires a username and a password, and rejects a taken username', async () => {
   const request = client();
-  const body = { username: 'taken', password: 'pw' };
+  const body = { username: 'taken', password: 'correct horse' };
 
   assert.equal((await request('POST', '/api/auth/signup', { username: 'nopass' })).status, 400);
   assert.equal((await request('POST', '/api/auth/signup', { password: 'nouser' })).status, 400);
@@ -130,9 +130,9 @@ test('login rejects a wrong password and an unknown user', async () => {
 test('login starts a session and never returns the password hash', async () => {
   const username = 'hashcheck';
   const request = client();
-  await request('POST', '/api/auth/signup', { username, password: 'pw' });
+  await request('POST', '/api/auth/signup', { username, password: 'correct horse' });
 
-  const login = await request('POST', '/api/auth/login', { username, password: 'pw' });
+  const login = await request('POST', '/api/auth/login', { username, password: 'correct horse' });
   assert.equal(login.status, 200);
   assert.equal(login.body.username, username);
   assert.equal('password' in login.body, false);
@@ -479,9 +479,37 @@ test('login and signup refuse a username or password that is not text', async ()
     assert.equal((await request('POST', '/api/auth/login', body)).status, 400, JSON.stringify(body));
     assert.equal((await request('POST', '/api/auth/signup', body)).status, 400, JSON.stringify(body));
   }
-  const oddEmail = { username: 'oddemail', password: 'pw', email: { a: 1 } };
+  const oddEmail = { username: 'oddemail', password: 'correct horse', email: { a: 1 } };
   assert.equal((await request('POST', '/api/auth/signup', oddEmail)).status, 400);
   assert.equal((await request('GET', '/api/me')).status, 401);
+});
+
+test('signup refuses a short or long username, a short or long password, and long details', async () => {
+  const request = client();
+  const ok = { username: 'lengths', password: 'correct horse' };
+  const bad = {
+    'username under 3': { ...ok, username: 'ab' },
+    'username over 30': { ...ok, username: 'u'.repeat(31) },
+    'password under 8': { ...ok, password: 'short' },
+    'password over 72 bytes': { ...ok, password: 'é'.repeat(37) },
+    'name over 100': { ...ok, fullname: 'n'.repeat(101) },
+    'email over 254': { ...ok, email: 'e'.repeat(250) + '@x.io' },
+    'phone over 30': { ...ok, tel: '5'.repeat(31) },
+  };
+
+  for (const [name, body] of Object.entries(bad)) {
+    const res = await request('POST', '/api/auth/signup', body);
+    assert.equal(res.status, 400, name);
+    assert.equal(typeof res.body.error, 'string', name);
+  }
+  assert.equal((await request('POST', '/api/auth/signup', ok)).status, 201);
+});
+
+test('login answers 401 at once for a name or password longer than any account has', async () => {
+  const request = client();
+
+  assert.equal((await request('POST', '/api/auth/login', { username: 'u'.repeat(31), password: 'correct horse' })).status, 401);
+  assert.equal((await request('POST', '/api/auth/login', { username: 'demo', password: 'p'.repeat(73) })).status, 401);
 });
 
 test('search refuses a repeated or nested q', async () => {

@@ -214,6 +214,34 @@ function isText(value) {
   return typeof value === 'string' && value !== '';
 }
 
+// Account field lengths. bcrypt reads only a password's first 72 bytes, so
+// a longer one would match on its start alone.
+const USERNAME_MIN = 3;
+const USERNAME_MAX = 30;
+const PASSWORD_MIN = 8;
+const PASSWORD_MAX_BYTES = 72;
+const MAX_FULLNAME = 100;
+const MAX_EMAIL = 254;
+const MAX_TEL = 30;
+
+// The first thing wrong with a signup, or null.
+function signupError({ fullname, username, email, tel, password }) {
+  if (!isText(username) || !isText(password)) return 'Username and password required';
+  for (const value of [fullname, email, tel]) {
+    if (value !== undefined && typeof value !== 'string') return 'Name, email and phone must be text';
+  }
+  if (username.length < USERNAME_MIN || username.length > USERNAME_MAX) {
+    return `Username must be ${USERNAME_MIN} to ${USERNAME_MAX} characters`;
+  }
+  if (password.length < PASSWORD_MIN || Buffer.byteLength(password) > PASSWORD_MAX_BYTES) {
+    return `Password must be ${PASSWORD_MIN} to ${PASSWORD_MAX_BYTES} characters`;
+  }
+  if ((fullname || '').length > MAX_FULLNAME || (email || '').length > MAX_EMAIL || (tel || '').length > MAX_TEL) {
+    return 'Name, email or phone is too long';
+  }
+  return null;
+}
+
 router.get('/me', authenticate, (req, res) => {
   const { password, ...user } = req.user;
   res.json(user);
@@ -224,6 +252,10 @@ router.post('/auth/login', async (req, res) => {
     const { username, password } = req.body;
     if (!isText(username) || !isText(password)) {
       return res.status(400).json({ error: 'Username and password required' });
+    }
+    // No account has a name or password this long: skip the lookup and the hash.
+    if (username.length > USERNAME_MAX || Buffer.byteLength(password) > PASSWORD_MAX_BYTES) {
+      return res.status(401).json({ error: 'Invalid username or password' });
     }
     const db = await getDB();
     let user = await db.collection('users').findOne({ username });
@@ -240,14 +272,8 @@ router.post('/auth/login', async (req, res) => {
 router.post('/auth/signup', async (req, res) => {
   try {
     const { fullname, username, email, tel, password } = req.body;
-    if (!isText(username) || !isText(password)) {
-      return res.status(400).json({ error: 'Username and password required' });
-    }
-    for (const value of [fullname, email, tel]) {
-      if (value !== undefined && typeof value !== 'string') {
-        return res.status(400).json({ error: 'Name, email and phone must be text' });
-      }
-    }
+    const error = signupError(req.body);
+    if (error) return res.status(400).json({ error });
     const db = await getDB();
     await expireSandboxes(db);
     const existing = await db.collection('users').findOne({ username });
