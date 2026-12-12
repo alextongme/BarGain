@@ -1065,6 +1065,21 @@ h3 { font-size: 1.05rem; }
   font-weight: 600;
 }
 
+/* The delete confirmation (confirmDialog in app.js) */
+.confirm-dialog {
+  margin: auto;
+  max-width: min(420px, calc(100vw - 2rem));
+  padding: 1.5rem;
+  color: var(--ink);
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+}
+.confirm-dialog::backdrop { background: rgba(35, 25, 66, 0.35); }
+.confirm-dialog p { margin: 0 0 1.25rem; line-height: 1.5; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap; }
+
 .profile-listing-card {
   display: grid;
   grid-template-columns: 1fr auto;

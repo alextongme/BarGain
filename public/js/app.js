@@ -257,6 +257,32 @@ function refreshUnread() {
   }).catch(function() {});
 }
 
+// In place of confirm(): a modal <dialog> in the page's own style. The
+// browser keeps focus inside it and Escape cancels. Resolves true or false.
+function confirmDialog(message, confirmLabel) {
+  return new Promise(function(resolve) {
+    var dialog = document.createElement('dialog');
+    dialog.className = 'confirm-dialog';
+    dialog.setAttribute('aria-labelledby', 'confirmText');
+    dialog.innerHTML = '<p id="confirmText">' + escapeHtml(message) + '</p>' +
+      '<div class="confirm-actions">' +
+        '<button type="button" class="btn btn-outline btn-sm" value="cancel">Cancel</button>' +
+        '<button type="button" class="btn btn-danger" value="confirm">' + escapeHtml(confirmLabel) + '</button>' +
+      '</div>';
+    dialog.addEventListener('click', function(e) {
+      var button = e.target.closest('button');
+      if (button) dialog.close(button.value);
+    });
+    dialog.addEventListener('close', function() {
+      dialog.remove();
+      resolve(dialog.returnValue === 'confirm');
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    dialog.querySelector('[value="cancel"]').focus();
+  });
+}
+
 // What to call a person in a sentence: their first name.
 function firstName(name) { return String(name || '').split(' ')[0]; }
 
@@ -1116,12 +1142,12 @@ var profilePage = requireAuth(function() {
             '<div class="profile-greeting"><h1>Hello, ' + escapeHtml(firstName(u.name || u.username)) + '</h1><p>' + escapeHtml(u.email || '') + '</p></div>' +
             '<button class="btn btn-outline btn-sm" id="logoutBtn">Log out</button>' +
           '</div>' +
-          '<div class="profile-tabs">' +
-            '<button class="profile-tab active" data-tab="listings">My Listings (' + listings.length + ')</button>' +
-            '<button class="profile-tab" data-tab="favorites">Favorites (' + favs.length + ')</button>' +
+          '<div class="profile-tabs" role="tablist" aria-label="Your listings and favorites">' +
+            '<button type="button" class="profile-tab active" role="tab" id="tabbtn-listings" aria-selected="true" aria-controls="tab-listings" data-tab="listings">My Listings (' + listings.length + ')</button>' +
+            '<button type="button" class="profile-tab" role="tab" id="tabbtn-favorites" aria-selected="false" aria-controls="tab-favorites" tabindex="-1" data-tab="favorites">Favorites (' + favs.length + ')</button>' +
           '</div>' +
           '<div id="tabContent">' +
-            '<div id="tab-listings">' +
+            '<div id="tab-listings" role="tabpanel" aria-labelledby="tabbtn-listings">' +
               (listings.length === 0
                 ? '<div class="empty"><p>You haven\'t listed anything yet.</p><a href="#/sell" class="btn btn-pink" style="margin-top:1rem">Create Listing</a></div>'
                 : listings.map(function(l) {
@@ -1131,11 +1157,11 @@ var profilePage = requireAuth(function() {
                       '<p>' + escapeHtml(CATEGORIES[l.category] || l.category) + ' &middot; ' + (l.favoriteUsers ? l.favoriteUsers.length : 0) + ' watching</p>' +
                     '</div><div class="profile-listing-actions">' +
                       '<a href="#/edit/' + l._id + '" class="btn btn-outline btn-sm">Edit</a>' +
-                      '<button class="btn btn-danger" data-delete="' + l._id + '">Delete</button>' +
+                      '<button type="button" class="btn btn-danger" data-delete="' + l._id + '" data-title="' + escapeHtml(l.title) + '">Delete</button>' +
                     '</div></div>';
                   }).join('')) +
             '</div>' +
-            '<div id="tab-favorites" style="display:none">' +
+            '<div id="tab-favorites" role="tabpanel" aria-labelledby="tabbtn-favorites" hidden>' +
               (favs.length === 0
                 ? '<div class="empty"><p>No favorites yet.</p><a href="#/browse" class="btn btn-pink" style="margin-top:1rem">Browse Listings</a></div>'
                 : favs.map(function(f) {
@@ -1158,21 +1184,33 @@ var profilePage = requireAuth(function() {
           showToast('Logged out'); router.navigate('/');
         });
 
-        // Tabs
-        $$('.profile-tab').forEach(function(tab) {
-          tab.addEventListener('click', function() {
-            $$('.profile-tab').forEach(function(t) { t.classList.remove('active'); });
-            tab.classList.add('active');
-            var t = tab.dataset.tab;
-            $('#tab-listings').style.display = t === 'listings' ? 'block' : 'none';
-            $('#tab-favorites').style.display = t === 'favorites' ? 'block' : 'none';
+        // Tabs: a click, or the arrow keys, Home and End once a tab has focus.
+        var tabs = $$('.profile-tab');
+        function selectTab(tab) {
+          tabs.forEach(function(t) {
+            var on = t === tab;
+            t.classList.toggle('active', on);
+            t.setAttribute('aria-selected', String(on));
+            t.tabIndex = on ? 0 : -1;
+            $('#' + t.getAttribute('aria-controls')).hidden = !on;
+          });
+        }
+        tabs.forEach(function(tab, i) {
+          tab.addEventListener('click', function() { selectTab(tab); });
+          tab.addEventListener('keydown', function(e) {
+            var next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+            if (next === undefined) return;
+            e.preventDefault();
+            var target = tabs[(next + tabs.length) % tabs.length];
+            selectTab(target);
+            target.focus();
           });
         });
 
         // Delete listing
         $$('[data-delete]').forEach(function(btn) {
           btn.addEventListener('click', async function() {
-            if (!confirm('Delete this listing?')) return;
+            if (!(await confirmDialog('Delete “' + btn.dataset.title + '”? This cannot be undone.', 'Delete listing'))) return;
             try { await API.deleteListing(btn.dataset.delete); showToast('Listing deleted'); profilePage(); }
             catch (err) { showToast(err.message, 'error'); }
           });
