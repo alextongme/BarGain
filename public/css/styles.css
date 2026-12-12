@@ -1474,6 +1474,14 @@ h3 { font-size: 1.05rem; }
   .nav.open .nav-search-input,
   .nav.open .nav-search-input:focus { width: 100%; }
 
+  /* The links sit at the end of each page here instead of floating over
+     listing photos and the map */
+  .corner-links {
+    position: static;
+    justify-content: center;
+    padding: 1.5rem 0 2rem;
+  }
+
   .how-steps { grid-template-columns: 1fr; gap: 1rem; }
   .profile-header { flex-direction: column; gap: 1rem; text-align: center; }
   .profile-listing-card { grid-template-columns: 1fr; }
