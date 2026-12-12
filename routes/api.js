@@ -7,7 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const { getDB } = require('../lib/dbConnect');
 const { ensureDemoData } = require('../lib/seed');
-const { UPLOADS_DIR, visibleListings, expireSandboxes, cloneSeedUser } = require('../lib/sandbox');
+const { UPLOADS_DIR, visibleListings, removeListingPhotos, expireSandboxes, cloneSeedUser } = require('../lib/sandbox');
 const messages = require('../lib/messages');
 
 const SALT_ROUNDS = 10;
@@ -365,14 +365,17 @@ router.put('/listings/:id', authenticate, async (req, res) => {
 router.delete('/listings/:id', authenticate, async (req, res) => {
   try {
     const db = await getDB();
-    const result = await db.collection('listings').deleteOne({
+    const listing = await db.collection('listings').findOne({
       _id: new ObjectId(req.params.id),
       sellerId: String(req.session.userId),
       sandbox: req.user.sandbox,
     });
-    if (result.deletedCount === 0) {
+    if (!listing) {
       return res.status(404).json({ error: 'Listing not found or not yours' });
     }
+    await db.collection('listings').deleteOne({ _id: listing._id });
+    // Its photos go with it: sandbox expiry only finds the photos of listings that still exist.
+    await removeListingPhotos(listing);
     res.status(204).end();
   } catch (err) {
     res.status(400).json({ error: 'Invalid listing ID' });

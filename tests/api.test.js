@@ -65,6 +65,9 @@ async function createListing(request, fields = {}) {
   return res.body._id;
 }
 
+// The first bytes of a PNG file, enough to pass as one.
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+
 // --- Listings: public reads ---
 
 test('GET /api/listings includes the seeded demo listings', async () => {
@@ -296,6 +299,23 @@ test('an uploaded photo is served only to the visitor who uploaded it', async ()
   } finally {
     fs.rmSync(path.join(UPLOADS_DIR, path.basename(image)), { force: true });
   }
+});
+
+test('deleting a listing deletes its uploaded photos', async () => {
+  const { request } = await signedInUser();
+  const form = new FormData();
+  form.append('title', 'Lamp to delete');
+  form.append('price', '20');
+  form.append('images', new Blob([PNG_BYTES], { type: 'image/png' }), 'lamp.png');
+
+  const created = await request('POST', '/api/listings', form);
+  assert.equal(created.status, 201);
+  const [image] = (await request('GET', `/api/listings/${created.body._id}`)).body.images;
+  const file = path.join(UPLOADS_DIR, path.basename(image));
+  assert.equal(fs.existsSync(file), true);
+
+  assert.equal((await request('DELETE', `/api/listings/${created.body._id}`)).status, 204);
+  assert.equal(fs.existsSync(file), false);
 });
 
 // --- Profile and favorites ---
