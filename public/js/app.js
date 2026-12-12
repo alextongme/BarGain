@@ -300,7 +300,7 @@ function navbar(active) {
   var u = state.user;
   return '<nav class="nav">' +
     '<a href="#/" class="nav-logo">BarGain</a>' +
-    '<button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false" onclick="this.setAttribute(\'aria-expanded\', String(this.closest(\'.nav\').classList.toggle(\'open\')))">' +
+    '<button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false">' +
       '<span></span><span></span><span></span>' +
     '</button>' +
     '<ul class="nav-links">' +
@@ -311,13 +311,28 @@ function navbar(active) {
       (u ? '<li><a href="#/profile"' + (active === 'profile' ? ' class="active"' : '') + '>Account</a></li>'
          : '<li><a href="#/login">Login</a></li>') +
     '</ul>' +
-    '<form class="nav-search" role="search" onsubmit="event.preventDefault();location.hash=\'/search?q=\'+encodeURIComponent(this.q.value)">' +
+    '<form class="nav-search" role="search">' +
       '<label class="visually-hidden" for="navSearch">Search listings</label>' +
       '<svg class="nav-search-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
       '<input class="nav-search-input" id="navSearch" name="q" type="text" placeholder="Search listings...">' +
     '</form>' +
   '</nav>';
 }
+
+// The navbar's menu button and search box. Every page draws its own navbar,
+// so the listeners sit on the document; the Content Security Policy allows no
+// inline onclick or onsubmit.
+document.addEventListener('click', function(e) {
+  var toggle = e.target.closest && e.target.closest('.nav-toggle');
+  if (!toggle) return;
+  toggle.setAttribute('aria-expanded', String(toggle.closest('.nav').classList.toggle('open')));
+});
+document.addEventListener('submit', function(e) {
+  var form = e.target.closest && e.target.closest('.nav-search');
+  if (!form) return;
+  e.preventDefault();
+  location.hash = '/search?q=' + encodeURIComponent(form.q.value);
+});
 
 var NO_IMAGE_ICON = '<svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>';
 

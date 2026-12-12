@@ -5,12 +5,15 @@ const session = require('express-session');
 const apiRouter = require('./routes/api');
 const { getDB } = require('./lib/dbConnect');
 const { UPLOADS_DIR } = require('./lib/sandbox');
+const { securityHeaders } = require('./lib/securityHeaders');
 
 const app = express();
 
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
 
 app.use(morgan('dev'));
+app.use(securityHeaders);
 // Express's own parsers (body-parser underneath). express-session reads its
 // cookie itself, so nothing here needs cookie-parser.
 app.use(express.json());

@@ -624,6 +624,27 @@ test('GET /api/health answers 200, uncached, without starting a session', async 
   assert.equal(res.headers.get('set-cookie'), null);
 });
 
+test('every response carries the security headers, and the page loads no inline script', async () => {
+  for (const url of ['/', '/api/health', '/css/styles.css', '/no/such/page']) {
+    const res = await fetch(base + url);
+    const csp = res.headers.get('content-security-policy') || '';
+    assert.match(csp, /script-src 'self' https:\/\/unpkg\.com(;|$)/, url);
+    assert.match(csp, /frame-ancestors 'none'/, url);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff', url);
+    assert.equal(res.headers.get('x-frame-options'), 'DENY', url);
+    assert.equal(res.headers.get('x-powered-by'), null, url);
+    await res.text();
+  }
+
+  // script-src has no 'unsafe-inline', so an inline handler or script would not run.
+  const page = await (await fetch(base + '/')).text();
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app.js'), 'utf8');
+  for (const source of [page, js]) assert.doesNotMatch(source, /\son[a-z]+=["'\\]/);
+  assert.doesNotMatch(page, /<script>/);
+  // The Leaflet files from unpkg are pinned with Subresource Integrity.
+  assert.equal((page.match(/unpkg\.com[^"]+" integrity="sha256-/g) || []).length, 2);
+});
+
 test('an unknown /api path answers 404 in JSON, and any other unknown path a 404 page', async () => {
   const request = client();
 

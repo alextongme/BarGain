@@ -121,6 +121,8 @@ Kept session-based auth instead of switching to JWT because:
 | Sign-in guessing           | Unlimited tries               | Login, signup and demo share 30 tries per address per 15 minutes, then 429 (`lib/rateLimit.js`) |
 | Session fixation            | Session id kept across sign-in | `session.regenerate()` on every sign-in |
 | Password hashing            | Synchronous, blocks the server | Async `bcrypt.hash` / `bcrypt.compare` |
+| Security headers            | None                          | CSP naming only unpkg, Google Fonts and OSM tiles (no inline script), HSTS, nosniff, frame denial, referrer policy (`lib/securityHeaders.js`) |
+| CDN files                   | Leaflet from unpkg, unchecked | Pinned with Subresource Integrity hashes |
 
 ## API Endpoints
 
