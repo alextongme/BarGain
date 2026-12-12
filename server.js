@@ -1,9 +1,7 @@
 const express = require('express');
 const morgan = require('morgan');
 const path = require('path');
-const bodyParser = require('body-parser');
 const session = require('express-session');
-const cookieParser = require('cookie-parser');
 const apiRouter = require('./routes/api');
 const { getDB } = require('./lib/dbConnect');
 const { UPLOADS_DIR } = require('./lib/sandbox');
@@ -13,9 +11,10 @@ const app = express();
 app.set('trust proxy', 1);
 
 app.use(morgan('dev'));
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: true }));
-app.use(cookieParser());
+// Express's own parsers (body-parser underneath). express-session reads its
+// cookie itself, so nothing here needs cookie-parser.
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
 app.use(session({
   resave: false,
