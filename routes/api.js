@@ -9,6 +9,7 @@ const { getDB } = require('../lib/dbConnect');
 const { ensureDemoData } = require('../lib/seed');
 const { UPLOADS_DIR, visibleListings, removeListingPhotos, expireSandboxes, cloneSeedUser } = require('../lib/sandbox');
 const messages = require('../lib/messages');
+const { toPoint, withLocation } = require('../lib/geo');
 
 const SALT_ROUNDS = 10;
 
@@ -178,6 +179,48 @@ function readListingFields(body) {
   return { fields };
 }
 
+// --- Nearby ---
+// ?near=lat,lng lists the nearest listings first, each with its distance in
+// meters, and leaves out any listing without a location. ?within (meters)
+// and ?limit narrow it.
+const NEAR_LIMIT = 20;
+const NEAR_LIMIT_MAX = 100;
+
+// Returns { error }, or { near } (undefined when ?near was not sent).
+function readNear(query) {
+  if (query.near === undefined) return {};
+  const parts = typeof query.near === 'string' ? query.near.split(',') : [];
+  const [latitude, longitude] = parts.map(toNumber);
+  if (parts.length !== 2 || !(latitude >= -90 && latitude <= 90) || !(longitude >= -180 && longitude <= 180)) {
+    return { error: 'near must be latitude,longitude' };
+  }
+  const near = { point: toPoint(latitude, longitude), limit: NEAR_LIMIT };
+  if (query.within !== undefined) {
+    const within = toNumber(query.within);
+    if (!Number.isFinite(within) || within <= 0) return { error: 'within must be a distance in meters, above 0' };
+    near.within = within;
+  }
+  if (query.limit !== undefined) {
+    const limit = toNumber(query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > NEAR_LIMIT_MAX) {
+      return { error: `limit must be a whole number from 1 to ${NEAR_LIMIT_MAX}` };
+    }
+    near.limit = limit;
+  }
+  return { near };
+}
+
+// The listings a filter lets through: all of them, or with ?near the nearest
+// first, found by MongoDB's 2dsphere index (lib/dbConnect.js creates it).
+async function findListings(db, filter, near) {
+  const listings = db.collection('listings');
+  if (!near) return listings.find(filter).toArray();
+  const geoNear = { near: near.point, key: 'location', distanceField: 'distance', spherical: true, query: filter };
+  if (near.within) geoNear.maxDistance = near.within;
+  const found = await listings.aggregate([{ $geoNear: geoNear }, { $limit: near.limit }]).toArray();
+  return found.map(l => ({ ...l, distance: Math.round(l.distance) }));
+}
+
 // --- Auth Middleware ---
 async function authenticate(req, res, next) {
   if (!req.session.userId) {
@@ -331,8 +374,10 @@ router.post('/auth/logout', (req, res) => {
 
 router.get('/listings', async (req, res) => {
   try {
+    const { near, error } = readNear(req.query);
+    if (error) return res.status(400).json({ error });
     const db = await getDB();
-    const listings = await db.collection('listings').find(visibleListings(req.session)).toArray();
+    const listings = await findListings(db, visibleListings(req.session), near);
     res.json(await messages.withSellerNames(db, listings));
   } catch (err) {
     res.status(500).json({ error: 'Could not fetch listings' });
@@ -346,13 +391,15 @@ router.get('/listings/search', async (req, res) => {
     if (typeof q !== 'string') {
       return res.status(400).json({ error: 'Send one search term' });
     }
+    const { near, error } = readNear(req.query);
+    if (error) return res.status(400).json({ error });
     const filter = visibleListings(req.session);
     if (q) {
       const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.title = { $regex: escaped, $options: 'i' };
     }
     const db = await getDB();
-    const listings = await db.collection('listings').find(filter).toArray();
+    const listings = await findListings(db, filter, near);
     res.json(await messages.withSellerNames(db, listings));
   } catch (err) {
     res.status(500).json({ error: 'Search failed' });
@@ -386,7 +433,7 @@ router.post('/listings', authenticate, uploadImages, async (req, res) => {
     }
     const images = (req.files || []).map(f => '/uploads/' + f.filename);
     const db = await getDB();
-    const result = await db.collection('listings').insertOne({
+    const result = await db.collection('listings').insertOne(withLocation({
       sellerId: String(req.session.userId),
       username: req.user.username,
       title: fields.title,
@@ -402,7 +449,7 @@ router.post('/listings', authenticate, uploadImages, async (req, res) => {
       favoriteUsers: [],
       createdAt: new Date(),
       sandbox: req.user.sandbox,
-    });
+    }));
     res.status(201).json({ _id: result.insertedId });
   } catch (err) {
     await removeUploads(req.files);

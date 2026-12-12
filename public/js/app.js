@@ -116,7 +116,8 @@ var PILL_H = 30;
 var GROUP_MAX_ZOOM = 16;
 
 // Once the person's location is known, the results map zooms to them and the
-// few listings nearest them, if any are within this distance.
+// few listings nearest them, if any are within this distance. The server
+// finds those (?near on the listing routes).
 var NEAR_METERS = 5000;
 var NEAR_COUNT = 6;
 
@@ -598,7 +599,8 @@ function signupPage() {
 
 // Browse and search share one layout: cards in a column, the map beside them
 // (stacked above them on narrow screens), pills on the map tied to the cards.
-// opts: active, loadingTitle, load(), title(count, categoryLabel), emptyHtml, errorText
+// opts: active, loadingTitle, load(near), title(count, categoryLabel), emptyHtml, errorText
+// load() gets every result; load(near) the ones nearest a point, from the server.
 function resultsPage(opts) {
   render(
     '<div class="page">' + navbar(opts.active) +
@@ -721,17 +723,19 @@ function resultsPage(opts) {
         }).addTo(map);
         if (!shownIds().length) { map.setView([loc.lat, loc.lng], 12); return; }
         if (moved) return;
-        var here = L.latLng(loc.lat, loc.lng);
-        var near = shownMarkers()
-          .map(function(m) { return m.getLatLng(); })
-          .filter(function(ll) { return here.distanceTo(ll) < NEAR_METERS; })
-          .sort(function(a, b) { return here.distanceTo(a) - here.distanceTo(b); })
-          .slice(0, NEAR_COUNT);
-        if (!near.length) return;
-        var split = window.matchMedia('(min-width: 1024px)').matches;
-        map.fitBounds(L.latLngBounds([here].concat(near)), {
-          paddingTopLeft: [40, 40], paddingBottomRight: [40, split ? 88 : 24], maxZoom: 15,
+        return opts.load({ lat: loc.lat, lng: loc.lng, within: NEAR_METERS, limit: NEAR_COUNT }).then(function(nearest) {
+          if (moved || currentMap !== map) return;
+          var near = nearest
+            .filter(function(l) { return markers[l._id] && shown[l._id]; })
+            .map(function(l) { return markers[l._id].getLatLng(); });
+          if (!near.length) return;
+          var split = window.matchMedia('(min-width: 1024px)').matches;
+          map.fitBounds(L.latLngBounds([L.latLng(loc.lat, loc.lng)].concat(near)), {
+            paddingTopLeft: [40, 40], paddingBottomRight: [40, split ? 88 : 24], maxZoom: 15,
+          });
         });
+      }).catch(function() {
+        // No nearby list: the map keeps the full view.
       });
 
       // A listing's pill is its own, or the merged pill it is inside.
@@ -806,7 +810,7 @@ function browsePage() {
   resultsPage({
     active: 'browse',
     loadingTitle: 'Listings',
-    load: function() { return API.getListings(); },
+    load: function(near) { return API.getListings(near); },
     title: function(n, cat) { return plural(n, 'listing') + (cat ? ' in ' + cat : ''); },
     emptyHtml: '<div class="empty"><div class="empty-icon">' + NO_IMAGE_ICON + '</div><p>No listings yet. Be the first to sell something!</p></div>',
     errorText: 'Could not load listings.',
@@ -818,7 +822,7 @@ function searchPage(params, query) {
   resultsPage({
     active: 'browse',
     loadingTitle: 'Results for “' + escapeHtml(q) + '”',
-    load: function() { return API.searchListings(q); },
+    load: function(near) { return API.searchListings(q, near); },
     title: function(n, cat) { return plural(n, 'result') + ' for “' + q + '”' + (cat ? ' in ' + cat : ''); },
     emptyHtml: '<div class="empty"><div class="empty-icon"><svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div><p>No results for “' + escapeHtml(q) + '”</p></div>',
     errorText: 'Search failed. Please try again.',

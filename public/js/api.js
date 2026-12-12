@@ -2,6 +2,11 @@
    BarGain — API Client
    ============================ */
 
+function nearQuery(sep, near) {
+  if (!near) return '';
+  return sep + 'near=' + near.lat + ',' + near.lng + '&within=' + near.within + '&limit=' + near.limit;
+}
+
 const API = {
   async request(url, options = {}) {
     const config = { headers: {}, ...options };
@@ -25,9 +30,11 @@ const API = {
   logout()                { return this.request('/api/auth/logout', { method: 'POST' }); },
 
   // Listings
-  getListings()           { return this.request('/api/listings'); },
+  // near (optional): { lat, lng, within, limit } for the listings nearest a
+  // point, nearest first, found by the server.
+  getListings(near)       { return this.request('/api/listings' + nearQuery('?', near)); },
   getListing(id)          { return this.request('/api/listings/' + id); },
-  searchListings(q)       { return this.request('/api/listings/search?q=' + encodeURIComponent(q)); },
+  searchListings(q, near) { return this.request('/api/listings/search?q=' + encodeURIComponent(q) + nearQuery('&', near)); },
   createListing(formData) {
     return fetch('/api/listings', { method: 'POST', body: formData })
       .then(async res => {

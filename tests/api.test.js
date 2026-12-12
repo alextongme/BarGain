@@ -95,6 +95,63 @@ test('search treats regex characters in the query as plain text', async () => {
   assert.equal(literal.body.length, 1);
 });
 
+// The demo account's plush sits at 40.7128,-74.006, apart from every other listing.
+const PLUSH = '40.7128,-74.006';
+
+test('?near lists the nearest listings first, each with its distance', async () => {
+  const request = client();
+
+  const all = await request('GET', '/api/listings');
+  const near = await request('GET', `/api/listings?near=${PLUSH}&limit=100`);
+  assert.equal(near.status, 200);
+  assert.equal(near.body.length, all.body.length);
+  assert.equal(near.body[0].title, 'Korilakkuma Plush Collectible');
+  assert.equal(near.body[0].distance, 0);
+  const distances = near.body.map(l => l.distance);
+  assert.deepEqual(distances, [...distances].sort((a, b) => a - b));
+
+  const three = await request('GET', `/api/listings?near=${PLUSH}&limit=3`);
+  assert.deepEqual(three.body.map(l => l._id), near.body.slice(0, 3).map(l => l._id));
+  assert.equal((await request('GET', `/api/listings?near=${PLUSH}`)).body.length, 20);
+
+  const within = await request('GET', `/api/listings?near=${PLUSH}&within=3000&limit=100`);
+  assert.ok(within.body.length > 0 && within.body.length < near.body.length);
+  assert.ok(within.body.every(l => l.distance <= 3000));
+});
+
+test('?near keeps to the visitor\'s sandbox and leaves out a listing with no location', async () => {
+  const { request } = await signedInUser();
+  await createListing(request, { title: 'Null Island lamp', latitude: 0, longitude: 0 });
+  await createListing(request, { title: 'Lamp with no place' });
+
+  const mine = await request('GET', '/api/listings?near=0,0&limit=100');
+  assert.equal(mine.body[0].title, 'Null Island lamp');
+  assert.ok(!mine.body.some(l => l.title === 'Lamp with no place'));
+  assert.ok((await request('GET', '/api/listings')).body.some(l => l.title === 'Lamp with no place'));
+
+  const theirs = await client()('GET', '/api/listings?near=0,0&limit=100');
+  assert.ok(!theirs.body.some(l => l.title === 'Null Island lamp'));
+});
+
+test('search takes ?near too', async () => {
+  const { body } = await client()('GET', `/api/listings/search?q=a&near=${PLUSH}&limit=5`);
+
+  assert.equal(body.length, 5);
+  assert.ok(body.every(l => /a/i.test(l.title)));
+  assert.equal(body[0].title, 'Korilakkuma Plush Collectible');
+});
+
+test('a bad ?near, ?within or ?limit is refused', async () => {
+  const request = client();
+
+  for (const query of ['near=', 'near=abc', 'near=40.7', 'near=1,2,3', 'near=91,0', 'near=0,181',
+    'near=1,2&near=3,4', `near=${PLUSH}&within=0`, `near=${PLUSH}&within=far`,
+    `near=${PLUSH}&limit=0`, `near=${PLUSH}&limit=2.5`, `near=${PLUSH}&limit=101`]) {
+    assert.equal((await request('GET', '/api/listings?' + query)).status, 400, query);
+  }
+  assert.equal((await request('GET', '/api/listings/search?q=a&near=abc')).status, 400);
+});
+
 test('GET /api/listings/:id returns 404 for an unknown id and 400 for a malformed one', async () => {
   const request = client();
 

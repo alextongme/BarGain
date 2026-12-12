@@ -129,8 +129,8 @@ Kept session-based auth instead of switching to JWT because:
 | `POST`   | `/api/auth/signup`      | No   | Create account           |
 | `POST`   | `/api/auth/demo`        | No   | Sign in to a private copy of the demo account |
 | `POST`   | `/api/auth/logout`      | No   | Log out                  |
-| `GET`    | `/api/listings`         | No   | All listings             |
-| `GET`    | `/api/listings/search`  | No   | Search by title          |
+| `GET`    | `/api/listings`         | No   | All listings; with `?near=lat,lng` (and optional `within` meters, `limit`) the nearest first, each with its `distance` |
+| `GET`    | `/api/listings/search`  | No   | Search by title; takes `?near` too |
 | `GET`    | `/api/listings/:id`     | No   | Single listing           |
 | `POST`   | `/api/listings`         | Yes  | Create listing           |
 | `PUT`    | `/api/listings/:id`     | Yes  | Update own listing       |
