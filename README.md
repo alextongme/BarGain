@@ -16,6 +16,7 @@ Click **or try a demo account** to sign in as the demo user, browse the map and 
 - **Price pins.** Each listing shows its price on the map. Listings too close to tell apart at the current zoom merge into one pin with the lowest price and a count, like `$12 +4`, and split apart as you zoom in.
 - **Sell.** Post a listing with up to 5 photos (JPEG, PNG, GIF or WebP, 5 MB each), then edit or delete it from your account page.
 - **Favorites.** Save listings to come back to. Each listing shows how many people are watching it.
+- **Messages and offers.** Message a seller from any listing; a Messages page lists your conversations, with an unread count in the navbar. Inside a conversation either side can propose a price, and the other accepts or declines it. An accepted price is locked into the thread, and the buyer then picks a way to pay (Venmo, PayPal, Cash App, Apple Pay, card or cash at pickup). That step is for show: no money moves. The other people here are sample accounts, so they answer once by themselves, and the thread says so.
 
 ![BarGain's home page: "Buy & Sell Around You" beside a map with listing cards and price pins](./docs/home.jpg)
 
@@ -39,7 +40,7 @@ Then open http://localhost:3000. Set `MONGODB_URI` (and optionally `DB_NAME`) to
 npm test
 ```
 
-The tests use Node's built-in test runner and need no database or network. They cover the in-memory store's query and update operators, the demo seed, and the `/api` routes over HTTP: signup, login and logout, search, creating listings, seller-only edit and delete, favorites, and bad input (refused with a 4xx, nothing saved). GitHub Actions runs them on every push and pull request.
+The tests use Node's built-in test runner and need no database or network. They cover the in-memory store's query and update operators, the demo seed and the sample sellers with their photo credits, the sandboxes (expiry and the one-time reset of shared data), messaging (auto-replies, offers and counters, the agreed price, picking a way to pay, conversations kept private to a sandbox), and the `/api` routes over HTTP: signup, login and logout, search, creating listings, seller-only edit and delete, favorites, and bad input (refused with a 4xx, nothing saved). GitHub Actions runs them on every push and pull request.
 
 ## Built with
 
