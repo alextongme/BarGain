@@ -6,18 +6,19 @@
 
 **Live demo: https://bargain.onrender.com/**
 
-![BarGain's browse page: listing cards with photos and prices on the left, and on the right a map of New York with each listing's price on it](./docs/browse.jpg)
+![BarGain's browse page, signed in to the demo account: listing cards with photos and prices on the left, and on the right a map of New York with each listing's price on it](./docs/browse.jpg)
 
 Click **or try a demo account** to sign in as the demo user, browse the map and post or edit listings. It runs on Render's free plan, so the first load after a quiet spell takes about half a minute while the server wakes up. The listings are sample data: seven made-up sellers around New York. Each has a gallery of real for-sale photos from [Flickr](https://www.flickr.com), shared under Creative Commons licenses and resized; every photo is credited under it on the listing page.
 
 ## What it does
 
-- **Browse and search** every listing, filter by category, and see them on a map centred on you (or on New York if location is off).
+- **Browse and search** every listing, filter by category, and see them on a map centred on you (or on New York if location is off). Once your location is known, the server finds the listings nearest you and the map zooms to them: `GET /api/listings?near=lat,lng` sorts by distance with a 2dsphere index in MongoDB, and with the haversine formula in the in-memory store.
 - **Price pins.** Each listing shows its price on the map. Listings too close to tell apart at the current zoom merge into one pin with the lowest price and a count, like `$12 +4`, and split apart as you zoom in.
 - **Sell.** Post a listing with up to 5 photos (JPEG, PNG, GIF or WebP, 5 MB each), then edit or delete it from your account page.
 - **Favorites.** Save listings to come back to. Each listing shows how many people are watching it.
+- **Messages and offers.** Message a seller from any listing; a Messages page lists your conversations, with an unread count in the navbar. Inside a conversation either side can propose a price, and the other accepts or declines it. An accepted price is locked into the thread, and the buyer then picks a way to pay (Venmo, PayPal, Cash App, Apple Pay, card or cash at pickup). That step is for show: no money moves. The other people here are sample accounts, so they answer once by themselves, and the thread says so.
 
-![BarGain's home page: "Buy & Sell Around You" beside a map with listing cards and price pins](./docs/home.jpg)
+![BarGain's home page: "Buy & sell around you" over faint New York street footage, beside a map with listing cards and price pins](./docs/home.jpg)
 
 ## How it works
 
@@ -39,7 +40,7 @@ Then open http://localhost:3000. Set `MONGODB_URI` (and optionally `DB_NAME`) to
 npm test
 ```
 
-The tests use Node's built-in test runner and need no database or network. They cover the in-memory store's query and update operators, the demo seed, and the `/api` routes over HTTP: signup, login and logout, search, creating listings, seller-only edit and delete, favorites, and bad input (refused with a 4xx, nothing saved). GitHub Actions runs them on every push and pull request.
+The tests use Node's built-in test runner and need no database or network. They cover the in-memory store's query and update operators, the demo seed and the sample sellers with their photo credits, the sandboxes (expiry and the one-time reset of shared data), messaging (auto-replies, offers and counters, the agreed price, picking a way to pay, conversations kept private to a sandbox), and the `/api` routes over HTTP: signup, login and logout, search, nearest-first listings, creating listings, seller-only edit and delete, favorites, and bad input (refused with a 4xx, nothing saved). GitHub Actions runs them on every push and pull request, then runs the HTTP tests a second time against a real MongoDB, to show the in-memory store behaves like the driver. To do that locally, set `TEST_MONGODB_URI` (for example `mongodb://localhost:27017`); the tests use a database of their own and drop it at the end.
 
 ## Built with
 

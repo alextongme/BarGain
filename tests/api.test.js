@@ -1,8 +1,7 @@
 // HTTP tests for the /api routes. The app runs on an ephemeral port against
-// the in-memory store, so no database and no network are needed.
-delete process.env.MONGODB_URI; // never reach for a real cluster from a test
-process.env.NODE_ENV = 'test'; // session cookie is HTTPS-only in production
-
+// the in-memory store, or a real MongoDB when TEST_MONGODB_URI is set (see
+// testStore.js).
+const { openStore, closeStore } = require('./testStore');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
@@ -15,21 +14,28 @@ let server;
 let base;
 
 before(async () => {
+  await openStore();
   server = app.listen(0);
   await new Promise(resolve => server.once('listening', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
-after(() => {
+after(async () => {
   server.close();
   server.closeAllConnections();
+  await closeStore();
 });
 
 // A small client that keeps the session cookie between calls, like a browser.
+// Each client is a visitor at its own address, as Render's proxy reports it
+// in X-Forwarded-For, so the sign-in rate limit counts them apart.
+let clientCount = 0;
 function client() {
   let cookie = '';
-  return async function request(method, path, body) {
-    const headers = {};
+  const n = ++clientCount;
+  const address = `10.0.${Math.floor(n / 256)}.${n % 256}`;
+  async function request(method, path, body) {
+    const headers = { 'x-forwarded-for': address };
     if (cookie) headers.cookie = cookie;
     const isForm = body instanceof FormData;
     if (body !== undefined && !isForm) headers['content-type'] = 'application/json';
@@ -42,8 +48,10 @@ function client() {
     if (setCookie) cookie = setCookie.split(';')[0];
     const text = await res.text();
     const isJson = (res.headers.get('content-type') || '').includes('application/json');
-    return { status: res.status, body: isJson ? JSON.parse(text) : text };
-  };
+    return { status: res.status, headers: res.headers, body: isJson ? JSON.parse(text) : text };
+  }
+  request.cookie = () => cookie;
+  return request;
 }
 
 let userCount = 0;
@@ -64,6 +72,9 @@ async function createListing(request, fields = {}) {
   assert.equal(res.status, 201);
   return res.body._id;
 }
+
+// The first bytes of a PNG file, enough to pass as one.
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 
 // --- Listings: public reads ---
 
@@ -92,6 +103,63 @@ test('search treats regex characters in the query as plain text', async () => {
   assert.equal(literal.body.length, 1);
 });
 
+// The demo account's plush sits at 40.7128,-74.006, apart from every other listing.
+const PLUSH = '40.7128,-74.006';
+
+test('?near lists the nearest listings first, each with its distance', async () => {
+  const request = client();
+
+  const all = await request('GET', '/api/listings');
+  const near = await request('GET', `/api/listings?near=${PLUSH}&limit=100`);
+  assert.equal(near.status, 200);
+  assert.equal(near.body.length, all.body.length);
+  assert.equal(near.body[0].title, 'Korilakkuma Plush Collectible');
+  assert.equal(near.body[0].distance, 0);
+  const distances = near.body.map(l => l.distance);
+  assert.deepEqual(distances, [...distances].sort((a, b) => a - b));
+
+  const three = await request('GET', `/api/listings?near=${PLUSH}&limit=3`);
+  assert.deepEqual(three.body.map(l => l._id), near.body.slice(0, 3).map(l => l._id));
+  assert.equal((await request('GET', `/api/listings?near=${PLUSH}`)).body.length, 20);
+
+  const within = await request('GET', `/api/listings?near=${PLUSH}&within=3000&limit=100`);
+  assert.ok(within.body.length > 0 && within.body.length < near.body.length);
+  assert.ok(within.body.every(l => l.distance <= 3000));
+});
+
+test('?near keeps to the visitor\'s sandbox and leaves out a listing with no location', async () => {
+  const { request } = await signedInUser();
+  await createListing(request, { title: 'Null Island lamp', latitude: 0, longitude: 0 });
+  await createListing(request, { title: 'Lamp with no place' });
+
+  const mine = await request('GET', '/api/listings?near=0,0&limit=100');
+  assert.equal(mine.body[0].title, 'Null Island lamp');
+  assert.ok(!mine.body.some(l => l.title === 'Lamp with no place'));
+  assert.ok((await request('GET', '/api/listings')).body.some(l => l.title === 'Lamp with no place'));
+
+  const theirs = await client()('GET', '/api/listings?near=0,0&limit=100');
+  assert.ok(!theirs.body.some(l => l.title === 'Null Island lamp'));
+});
+
+test('search takes ?near too', async () => {
+  const { body } = await client()('GET', `/api/listings/search?q=a&near=${PLUSH}&limit=5`);
+
+  assert.equal(body.length, 5);
+  assert.ok(body.every(l => /a/i.test(l.title)));
+  assert.equal(body[0].title, 'Korilakkuma Plush Collectible');
+});
+
+test('a bad ?near, ?within or ?limit is refused', async () => {
+  const request = client();
+
+  for (const query of ['near=', 'near=abc', 'near=40.7', 'near=1,2,3', 'near=91,0', 'near=0,181',
+    'near=1,2&near=3,4', `near=${PLUSH}&within=0`, `near=${PLUSH}&within=far`,
+    `near=${PLUSH}&limit=0`, `near=${PLUSH}&limit=2.5`, `near=${PLUSH}&limit=101`]) {
+    assert.equal((await request('GET', '/api/listings?' + query)).status, 400, query);
+  }
+  assert.equal((await request('GET', '/api/listings/search?q=a&near=abc')).status, 400);
+});
+
 test('GET /api/listings/:id returns 404 for an unknown id and 400 for a malformed one', async () => {
   const request = client();
 
@@ -103,7 +171,7 @@ test('GET /api/listings/:id returns 404 for an unknown id and 400 for a malforme
 
 test('signup requires a username and a password, and rejects a taken username', async () => {
   const request = client();
-  const body = { username: 'taken', password: 'pw' };
+  const body = { username: 'taken', password: 'correct horse' };
 
   assert.equal((await request('POST', '/api/auth/signup', { username: 'nopass' })).status, 400);
   assert.equal((await request('POST', '/api/auth/signup', { password: 'nouser' })).status, 400);
@@ -127,9 +195,9 @@ test('login rejects a wrong password and an unknown user', async () => {
 test('login starts a session and never returns the password hash', async () => {
   const username = 'hashcheck';
   const request = client();
-  await request('POST', '/api/auth/signup', { username, password: 'pw' });
+  await request('POST', '/api/auth/signup', { username, password: 'correct horse' });
 
-  const login = await request('POST', '/api/auth/login', { username, password: 'pw' });
+  const login = await request('POST', '/api/auth/login', { username, password: 'correct horse' });
   assert.equal(login.status, 200);
   assert.equal(login.body.username, username);
   assert.equal('password' in login.body, false);
@@ -145,6 +213,36 @@ test('logout ends the session', async () => {
 
   assert.equal((await request('POST', '/api/auth/logout')).status, 204);
   assert.equal((await request('GET', '/api/me')).status, 401);
+});
+
+test('signing in again gives a new session id, and the old one stops working', async () => {
+  const { request, username } = await signedInUser();
+  const before = request.cookie();
+
+  const again = await request('POST', '/api/auth/login', { username, password: 'correct horse' });
+  assert.equal(again.status, 200);
+  assert.notEqual(request.cookie(), before);
+  assert.equal((await request('GET', '/api/me')).status, 200);
+  const stale = await fetch(base + '/api/me', { headers: { cookie: before } });
+  assert.equal(stale.status, 401);
+});
+
+test('sign-in, signup and the demo share a limit of 30 tries per address', async () => {
+  const request = client();
+  const wrong = { username: 'nobody-here', password: 'wrong password' };
+
+  for (let i = 0; i < 30; i++) {
+    assert.equal((await request('POST', '/api/auth/login', wrong)).status, 401);
+  }
+  const limited = await request('POST', '/api/auth/login', wrong);
+  assert.equal(limited.status, 429);
+  assert.match(limited.body.error, /Too many sign-in attempts/);
+  assert.ok(Number(limited.headers.get('retry-after')) > 0);
+  assert.equal((await request('POST', '/api/auth/demo')).status, 429);
+  assert.equal((await request('POST', '/api/auth/signup', { username: 'late-comer', password: 'correct horse' })).status, 429);
+
+  // Another address is not held back.
+  assert.equal((await client()('POST', '/api/auth/login', wrong)).status, 401);
 });
 
 test('demo login signs in to a private copy of the demo user', async () => {
@@ -280,7 +378,7 @@ test('an uploaded photo is served only to the visitor who uploaded it', async ()
   const form = new FormData();
   form.append('title', 'Lamp with photo');
   form.append('price', '20');
-  form.append('images', new Blob(['not really a png'], { type: 'image/png' }), 'lamp.png');
+  form.append('images', new Blob([PNG_BYTES], { type: 'image/png' }), 'lamp.png');
 
   const created = await a.request('POST', '/api/listings', form);
   assert.equal(created.status, 201);
@@ -296,6 +394,23 @@ test('an uploaded photo is served only to the visitor who uploaded it', async ()
   } finally {
     fs.rmSync(path.join(UPLOADS_DIR, path.basename(image)), { force: true });
   }
+});
+
+test('deleting a listing deletes its uploaded photos', async () => {
+  const { request } = await signedInUser();
+  const form = new FormData();
+  form.append('title', 'Lamp to delete');
+  form.append('price', '20');
+  form.append('images', new Blob([PNG_BYTES], { type: 'image/png' }), 'lamp.png');
+
+  const created = await request('POST', '/api/listings', form);
+  assert.equal(created.status, 201);
+  const [image] = (await request('GET', `/api/listings/${created.body._id}`)).body.images;
+  const file = path.join(UPLOADS_DIR, path.basename(image));
+  assert.equal(fs.existsSync(file), true);
+
+  assert.equal((await request('DELETE', `/api/listings/${created.body._id}`)).status, 204);
+  assert.equal(fs.existsSync(file), false);
 });
 
 // --- Profile and favorites ---
@@ -344,12 +459,15 @@ test('removing a favorite takes it off the profile and the listing', async () =>
 
 const uploadedFiles = () => fs.readdirSync(UPLOADS_DIR).sort();
 
+// Each file is [name, type, size, first bytes]; by default a tiny PNG.
 function listingForm(files) {
   const form = new FormData();
   form.append('title', 'Lamp');
   form.append('price', '20');
-  for (const [name, type, size = 10] of files) {
-    form.append('images', new Blob([new Uint8Array(size)], { type }), name);
+  for (const [name, type, size = PNG_BYTES.length, header = PNG_BYTES] of files) {
+    const bytes = new Uint8Array(size);
+    bytes.set(header.subarray(0, size));
+    form.append('images', new Blob([bytes], { type }), name);
   }
   return form;
 }
@@ -456,9 +574,37 @@ test('login and signup refuse a username or password that is not text', async ()
     assert.equal((await request('POST', '/api/auth/login', body)).status, 400, JSON.stringify(body));
     assert.equal((await request('POST', '/api/auth/signup', body)).status, 400, JSON.stringify(body));
   }
-  const oddEmail = { username: 'oddemail', password: 'pw', email: { a: 1 } };
+  const oddEmail = { username: 'oddemail', password: 'correct horse', email: { a: 1 } };
   assert.equal((await request('POST', '/api/auth/signup', oddEmail)).status, 400);
   assert.equal((await request('GET', '/api/me')).status, 401);
+});
+
+test('signup refuses a short or long username, a short or long password, and long details', async () => {
+  const request = client();
+  const ok = { username: 'lengths', password: 'correct horse' };
+  const bad = {
+    'username under 3': { ...ok, username: 'ab' },
+    'username over 30': { ...ok, username: 'u'.repeat(31) },
+    'password under 8': { ...ok, password: 'short' },
+    'password over 72 bytes': { ...ok, password: 'é'.repeat(37) },
+    'name over 100': { ...ok, fullname: 'n'.repeat(101) },
+    'email over 254': { ...ok, email: 'e'.repeat(250) + '@x.io' },
+    'phone over 30': { ...ok, tel: '5'.repeat(31) },
+  };
+
+  for (const [name, body] of Object.entries(bad)) {
+    const res = await request('POST', '/api/auth/signup', body);
+    assert.equal(res.status, 400, name);
+    assert.equal(typeof res.body.error, 'string', name);
+  }
+  assert.equal((await request('POST', '/api/auth/signup', ok)).status, 201);
+});
+
+test('login answers 401 at once for a name or password longer than any account has', async () => {
+  const request = client();
+
+  assert.equal((await request('POST', '/api/auth/login', { username: 'u'.repeat(31), password: 'correct horse' })).status, 401);
+  assert.equal((await request('POST', '/api/auth/login', { username: 'demo', password: 'p'.repeat(73) })).status, 401);
 });
 
 test('search refuses a repeated or nested q', async () => {
@@ -469,7 +615,37 @@ test('search refuses a repeated or nested q', async () => {
   assert.equal((await request('GET', '/api/listings/search')).status, 200);
 });
 
-test('an unknown /api path answers 404 in JSON, and other paths still get the page', async () => {
+test('GET /api/health answers 200, uncached, without starting a session', async () => {
+  const res = await fetch(base + '/api/health');
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true });
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal(res.headers.get('set-cookie'), null);
+});
+
+test('every response carries the security headers, and the page loads no inline script', async () => {
+  for (const url of ['/', '/api/health', '/css/styles.css', '/no/such/page']) {
+    const res = await fetch(base + url);
+    const csp = res.headers.get('content-security-policy') || '';
+    assert.match(csp, /script-src 'self' https:\/\/unpkg\.com(;|$)/, url);
+    assert.match(csp, /frame-ancestors 'none'/, url);
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff', url);
+    assert.equal(res.headers.get('x-frame-options'), 'DENY', url);
+    assert.equal(res.headers.get('x-powered-by'), null, url);
+    await res.text();
+  }
+
+  // script-src has no 'unsafe-inline', so an inline handler or script would not run.
+  const page = await (await fetch(base + '/')).text();
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app.js'), 'utf8');
+  for (const source of [page, js]) assert.doesNotMatch(source, /\son[a-z]+=["'\\]/);
+  assert.doesNotMatch(page, /<script>/);
+  // The Leaflet files from unpkg are pinned with Subresource Integrity.
+  assert.equal((page.match(/unpkg\.com[^"]+" integrity="sha256-/g) || []).length, 2);
+});
+
+test('an unknown /api path answers 404 in JSON, and any other unknown path a 404 page', async () => {
   const request = client();
 
   for (const method of ['GET', 'POST', 'PUT', 'DELETE']) {
@@ -478,9 +654,13 @@ test('an unknown /api path answers 404 in JSON, and other paths still get the pa
     assert.deepEqual(res.body, { error: 'Not found' });
   }
 
-  const page = await request('GET', '/some/page');
-  assert.equal(page.status, 200);
-  assert.match(page.body, /<html/i);
+  const home = await request('GET', '/');
+  assert.equal(home.status, 200);
+  assert.match(home.body, /<html/i);
+
+  const missing = await request('GET', '/some/page');
+  assert.equal(missing.status, 404);
+  assert.match(missing.body, /<html/i);
 });
 
 test('a refused upload answers 400 and leaves no file behind', async () => {
@@ -490,6 +670,9 @@ test('a refused upload answers 400 and leaves no file behind', async () => {
   const refused = {
     'wrong type': [['notes.txt', 'text/plain']],
     'image name, wrong content type': [['photo.png', 'text/html']],
+    'an extension that only starts like an image one': [['photo.jpgx', 'image/jpeg']],
+    'a content type that only contains an image name': [['photo.png', 'text/png']],
+    'image name and type, but not an image inside': [['photo.png', 'image/png', 32, new TextEncoder().encode('<html><script>')]],
     'over 5 MB': [['huge.png', 'image/png', 5 * 1024 * 1024 + 1]],
     'six photos': sixPhotos,
     'a good photo, then a bad file': [['ok.png', 'image/png'], ['notes.txt', 'text/plain']],
@@ -502,6 +685,23 @@ test('a refused upload answers 400 and leaves no file behind', async () => {
   }
   assert.deepEqual((await request('GET', '/api/profile')).body.listings, []);
   assert.deepEqual(uploadedFiles(), before);
+});
+
+test('a JPEG, PNG, GIF and WebP photo are each accepted', async () => {
+  const { request } = await signedInUser();
+  const ascii = text => [...text].map(c => c.charCodeAt(0));
+  const form = listingForm([
+    ['a.jpg', 'image/jpeg', 12, new Uint8Array([0xff, 0xd8, 0xff, 0xe0])],
+    ['b.png', 'image/png'],
+    ['c.gif', 'image/gif', 12, new Uint8Array(ascii('GIF89a'))],
+    ['d.webp', 'image/webp', 12, new Uint8Array(ascii('RIFF\0\0\0\0WEBP'))],
+  ]);
+
+  const created = await request('POST', '/api/listings', form);
+  assert.equal(created.status, 201);
+  const { images } = (await request('GET', `/api/listings/${created.body._id}`)).body;
+  assert.equal(images.length, 4);
+  assert.equal((await request('DELETE', `/api/listings/${created.body._id}`)).status, 204);
 });
 
 test('a listing refused for a bad field does not keep its photo', async () => {

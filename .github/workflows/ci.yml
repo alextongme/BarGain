@@ -16,3 +16,28 @@ jobs:
           package-manager-cache: false
       - run: npm install --no-package-lock
       - run: npm test
+
+  # The HTTP tests again, against a real MongoDB instead of the in-memory
+  # store, to show the store behaves like the driver.
+  test-mongodb:
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:8
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --no-package-lock
+      - run: node --test tests/api.test.js tests/messages.test.js
+        env:
+          TEST_MONGODB_URI: mongodb://localhost:27017

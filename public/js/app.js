@@ -116,7 +116,8 @@ var PILL_H = 30;
 var GROUP_MAX_ZOOM = 16;
 
 // Once the person's location is known, the results map zooms to them and the
-// few listings nearest them, if any are within this distance.
+// few listings nearest them, if any are within this distance. The server
+// finds those (?near on the listing routes).
 var NEAR_METERS = 5000;
 var NEAR_COUNT = 6;
 
@@ -181,10 +182,19 @@ function Router() {
   var self = this;
   window.addEventListener('hashchange', function() { self.resolve(); });
 }
-Router.prototype.on = function(pattern, handler) { this.routes.push({ pattern: pattern, handler: handler }); return this; };
+Router.prototype.on = function(pattern, handler, title) { this.routes.push({ pattern: pattern, handler: handler, title: title }); return this; };
 Router.prototype.navigate = function(path) { location.hash = path; };
 Router.prototype.resolve = function() {
   destroyMap();
+  // Every page lives under / with its route in the hash. The server answers
+  // any other path with this page and a 404 status: show the missing page,
+  // and send a link that only changed the hash back to /.
+  if (location.pathname !== '/' && location.pathname !== '/index.html') {
+    if (location.hash) { location.replace('/' + location.hash); return; }
+    setTitle('Page not found');
+    notFoundPage();
+    return;
+  }
   var hash = location.hash.slice(1) || '/';
   var parts = hash.split('?');
   var path = parts[0];
@@ -195,10 +205,15 @@ Router.prototype.resolve = function() {
   }
   for (var i = 0; i < this.routes.length; i++) {
     var params = this._match(this.routes[i].pattern, path);
-    if (params) { this.routes[i].handler(params, query); return; }
+    if (params) { setTitle(this.routes[i].title); this.routes[i].handler(params, query); return; }
   }
-  if (this.routes[0]) this.routes[0].handler({}, {});
+  setTitle('Page not found');
+  notFoundPage();
 };
+// The tab title names the page, so a screen reader and the history list can tell pages apart.
+function setTitle(page) {
+  document.title = page ? page + ' — BarGain' : 'BarGain — The Marketplace Around You';
+}
 Router.prototype._match = function(pattern, path) {
   var pp = pattern.split('/'), hp = path.split('/');
   if (pp.length !== hp.length) return null;
@@ -243,6 +258,32 @@ function refreshUnread() {
   }).catch(function() {});
 }
 
+// In place of confirm(): a modal <dialog> in the page's own style. The
+// browser keeps focus inside it and Escape cancels. Resolves true or false.
+function confirmDialog(message, confirmLabel) {
+  return new Promise(function(resolve) {
+    var dialog = document.createElement('dialog');
+    dialog.className = 'confirm-dialog';
+    dialog.setAttribute('aria-labelledby', 'confirmText');
+    dialog.innerHTML = '<p id="confirmText">' + escapeHtml(message) + '</p>' +
+      '<div class="confirm-actions">' +
+        '<button type="button" class="btn btn-outline btn-sm" value="cancel">Cancel</button>' +
+        '<button type="button" class="btn btn-danger" value="confirm">' + escapeHtml(confirmLabel) + '</button>' +
+      '</div>';
+    dialog.addEventListener('click', function(e) {
+      var button = e.target.closest('button');
+      if (button) dialog.close(button.value);
+    });
+    dialog.addEventListener('close', function() {
+      dialog.remove();
+      resolve(dialog.returnValue === 'confirm');
+    });
+    document.body.appendChild(dialog);
+    dialog.showModal();
+    dialog.querySelector('[value="cancel"]').focus();
+  });
+}
+
 // What to call a person in a sentence: their first name.
 function firstName(name) { return String(name || '').split(' ')[0]; }
 
@@ -259,7 +300,7 @@ function navbar(active) {
   var u = state.user;
   return '<nav class="nav">' +
     '<a href="#/" class="nav-logo">BarGain</a>' +
-    '<button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false" onclick="this.setAttribute(\'aria-expanded\', String(this.closest(\'.nav\').classList.toggle(\'open\')))">' +
+    '<button class="nav-toggle" type="button" aria-label="Menu" aria-expanded="false">' +
       '<span></span><span></span><span></span>' +
     '</button>' +
     '<ul class="nav-links">' +
@@ -270,13 +311,28 @@ function navbar(active) {
       (u ? '<li><a href="#/profile"' + (active === 'profile' ? ' class="active"' : '') + '>Account</a></li>'
          : '<li><a href="#/login">Login</a></li>') +
     '</ul>' +
-    '<form class="nav-search" role="search" onsubmit="event.preventDefault();location.hash=\'/search?q=\'+encodeURIComponent(this.q.value)">' +
+    '<form class="nav-search" role="search">' +
       '<label class="visually-hidden" for="navSearch">Search listings</label>' +
       '<svg class="nav-search-icon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>' +
       '<input class="nav-search-input" id="navSearch" name="q" type="text" placeholder="Search listings...">' +
     '</form>' +
   '</nav>';
 }
+
+// The navbar's menu button and search box. Every page draws its own navbar,
+// so the listeners sit on the document; the Content Security Policy allows no
+// inline onclick or onsubmit.
+document.addEventListener('click', function(e) {
+  var toggle = e.target.closest && e.target.closest('.nav-toggle');
+  if (!toggle) return;
+  toggle.setAttribute('aria-expanded', String(toggle.closest('.nav').classList.toggle('open')));
+});
+document.addEventListener('submit', function(e) {
+  var form = e.target.closest && e.target.closest('.nav-search');
+  if (!form) return;
+  e.preventDefault();
+  location.hash = '/search?q=' + encodeURIComponent(form.q.value);
+});
 
 var NO_IMAGE_ICON = '<svg width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>';
 
@@ -521,15 +577,15 @@ function signupPage() {
         '<div class="auth-error" id="authError"></div>' +
         '<form id="signupForm">' +
           '<div class="form-group"><label class="form-label" for="signupFullname">Full Name</label>' +
-            '<input class="form-input" id="signupFullname" name="fullname" type="text" placeholder="Your full name" required></div>' +
+            '<input class="form-input" id="signupFullname" name="fullname" type="text" placeholder="Your full name" required maxlength="100"></div>' +
           '<div class="form-group"><label class="form-label" for="signupUsername">Username</label>' +
-            '<input class="form-input" id="signupUsername" name="username" type="text" placeholder="Choose a username" required></div>' +
+            '<input class="form-input" id="signupUsername" name="username" type="text" placeholder="Choose a username" required minlength="3" maxlength="30"></div>' +
           '<div class="form-group"><label class="form-label" for="signupEmail">Email</label>' +
-            '<input class="form-input" id="signupEmail" name="email" type="email" placeholder="your@email.com" required></div>' +
+            '<input class="form-input" id="signupEmail" name="email" type="email" placeholder="your@email.com" required maxlength="254"></div>' +
           '<div class="form-group"><label class="form-label" for="signupTel">Phone</label>' +
-            '<input class="form-input" id="signupTel" name="tel" type="tel" placeholder="Your phone number"></div>' +
+            '<input class="form-input" id="signupTel" name="tel" type="tel" placeholder="Your phone number" maxlength="30"></div>' +
           '<div class="form-group"><label class="form-label" for="signupPassword">Password</label>' +
-            '<input class="form-input" id="signupPassword" name="password" type="password" placeholder="Create a password" required></div>' +
+            '<input class="form-input" id="signupPassword" name="password" type="password" placeholder="At least 8 characters" required minlength="8" maxlength="72"></div>' +
           '<button class="btn btn-pink" type="submit" style="width:100%">Create Account</button>' +
         '</form>' +
         '<p class="auth-footer">Already have an account? <a href="#/login">Log in</a></p>' +
@@ -558,7 +614,8 @@ function signupPage() {
 
 // Browse and search share one layout: cards in a column, the map beside them
 // (stacked above them on narrow screens), pills on the map tied to the cards.
-// opts: active, loadingTitle, load(), title(count, categoryLabel), emptyHtml, errorText
+// opts: active, loadingTitle, load(near), title(count, categoryLabel), emptyHtml, errorText
+// load() gets every result; load(near) the ones nearest a point, from the server.
 function resultsPage(opts) {
   render(
     '<div class="page">' + navbar(opts.active) +
@@ -681,17 +738,19 @@ function resultsPage(opts) {
         }).addTo(map);
         if (!shownIds().length) { map.setView([loc.lat, loc.lng], 12); return; }
         if (moved) return;
-        var here = L.latLng(loc.lat, loc.lng);
-        var near = shownMarkers()
-          .map(function(m) { return m.getLatLng(); })
-          .filter(function(ll) { return here.distanceTo(ll) < NEAR_METERS; })
-          .sort(function(a, b) { return here.distanceTo(a) - here.distanceTo(b); })
-          .slice(0, NEAR_COUNT);
-        if (!near.length) return;
-        var split = window.matchMedia('(min-width: 1024px)').matches;
-        map.fitBounds(L.latLngBounds([here].concat(near)), {
-          paddingTopLeft: [40, 40], paddingBottomRight: [40, split ? 88 : 24], maxZoom: 15,
+        return opts.load({ lat: loc.lat, lng: loc.lng, within: NEAR_METERS, limit: NEAR_COUNT }).then(function(nearest) {
+          if (moved || currentMap !== map) return;
+          var near = nearest
+            .filter(function(l) { return markers[l._id] && shown[l._id]; })
+            .map(function(l) { return markers[l._id].getLatLng(); });
+          if (!near.length) return;
+          var split = window.matchMedia('(min-width: 1024px)').matches;
+          map.fitBounds(L.latLngBounds([L.latLng(loc.lat, loc.lng)].concat(near)), {
+            paddingTopLeft: [40, 40], paddingBottomRight: [40, split ? 88 : 24], maxZoom: 15,
+          });
         });
+      }).catch(function() {
+        // No nearby list: the map keeps the full view.
       });
 
       // A listing's pill is its own, or the merged pill it is inside.
@@ -766,7 +825,7 @@ function browsePage() {
   resultsPage({
     active: 'browse',
     loadingTitle: 'Listings',
-    load: function() { return API.getListings(); },
+    load: function(near) { return API.getListings(near); },
     title: function(n, cat) { return plural(n, 'listing') + (cat ? ' in ' + cat : ''); },
     emptyHtml: '<div class="empty"><div class="empty-icon">' + NO_IMAGE_ICON + '</div><p>No listings yet. Be the first to sell something!</p></div>',
     errorText: 'Could not load listings.',
@@ -778,7 +837,7 @@ function searchPage(params, query) {
   resultsPage({
     active: 'browse',
     loadingTitle: 'Results for “' + escapeHtml(q) + '”',
-    load: function() { return API.searchListings(q); },
+    load: function(near) { return API.searchListings(q, near); },
     title: function(n, cat) { return plural(n, 'result') + ' for “' + q + '”' + (cat ? ' in ' + cat : ''); },
     emptyHtml: '<div class="empty"><div class="empty-icon"><svg width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></div><p>No results for “' + escapeHtml(q) + '”</p></div>',
     errorText: 'Search failed. Please try again.',
@@ -822,6 +881,7 @@ function listingDetailPage(params) {
     async function() {
       try {
         var l = await API.getListing(params.id);
+        setTitle(l.title);
         var watching = l.favoriteUsers ? l.favoriteUsers.length : 0;
         var located = hasCoords(l);
         var sellerName = l.sellerName || l.username;
@@ -1101,12 +1161,12 @@ var profilePage = requireAuth(function() {
             '<div class="profile-greeting"><h1>Hello, ' + escapeHtml(firstName(u.name || u.username)) + '</h1><p>' + escapeHtml(u.email || '') + '</p></div>' +
             '<button class="btn btn-outline btn-sm" id="logoutBtn">Log out</button>' +
           '</div>' +
-          '<div class="profile-tabs">' +
-            '<button class="profile-tab active" data-tab="listings">My Listings (' + listings.length + ')</button>' +
-            '<button class="profile-tab" data-tab="favorites">Favorites (' + favs.length + ')</button>' +
+          '<div class="profile-tabs" role="tablist" aria-label="Your listings and favorites">' +
+            '<button type="button" class="profile-tab active" role="tab" id="tabbtn-listings" aria-selected="true" aria-controls="tab-listings" data-tab="listings">My Listings (' + listings.length + ')</button>' +
+            '<button type="button" class="profile-tab" role="tab" id="tabbtn-favorites" aria-selected="false" aria-controls="tab-favorites" tabindex="-1" data-tab="favorites">Favorites (' + favs.length + ')</button>' +
           '</div>' +
           '<div id="tabContent">' +
-            '<div id="tab-listings">' +
+            '<div id="tab-listings" role="tabpanel" aria-labelledby="tabbtn-listings">' +
               (listings.length === 0
                 ? '<div class="empty"><p>You haven\'t listed anything yet.</p><a href="#/sell" class="btn btn-pink" style="margin-top:1rem">Create Listing</a></div>'
                 : listings.map(function(l) {
@@ -1116,11 +1176,11 @@ var profilePage = requireAuth(function() {
                       '<p>' + escapeHtml(CATEGORIES[l.category] || l.category) + ' &middot; ' + (l.favoriteUsers ? l.favoriteUsers.length : 0) + ' watching</p>' +
                     '</div><div class="profile-listing-actions">' +
                       '<a href="#/edit/' + l._id + '" class="btn btn-outline btn-sm">Edit</a>' +
-                      '<button class="btn btn-danger" data-delete="' + l._id + '">Delete</button>' +
+                      '<button type="button" class="btn btn-danger" data-delete="' + l._id + '" data-title="' + escapeHtml(l.title) + '">Delete</button>' +
                     '</div></div>';
                   }).join('')) +
             '</div>' +
-            '<div id="tab-favorites" style="display:none">' +
+            '<div id="tab-favorites" role="tabpanel" aria-labelledby="tabbtn-favorites" hidden>' +
               (favs.length === 0
                 ? '<div class="empty"><p>No favorites yet.</p><a href="#/browse" class="btn btn-pink" style="margin-top:1rem">Browse Listings</a></div>'
                 : favs.map(function(f) {
@@ -1143,21 +1203,33 @@ var profilePage = requireAuth(function() {
           showToast('Logged out'); router.navigate('/');
         });
 
-        // Tabs
-        $$('.profile-tab').forEach(function(tab) {
-          tab.addEventListener('click', function() {
-            $$('.profile-tab').forEach(function(t) { t.classList.remove('active'); });
-            tab.classList.add('active');
-            var t = tab.dataset.tab;
-            $('#tab-listings').style.display = t === 'listings' ? 'block' : 'none';
-            $('#tab-favorites').style.display = t === 'favorites' ? 'block' : 'none';
+        // Tabs: a click, or the arrow keys, Home and End once a tab has focus.
+        var tabs = $$('.profile-tab');
+        function selectTab(tab) {
+          tabs.forEach(function(t) {
+            var on = t === tab;
+            t.classList.toggle('active', on);
+            t.setAttribute('aria-selected', String(on));
+            t.tabIndex = on ? 0 : -1;
+            $('#' + t.getAttribute('aria-controls')).hidden = !on;
+          });
+        }
+        tabs.forEach(function(tab, i) {
+          tab.addEventListener('click', function() { selectTab(tab); });
+          tab.addEventListener('keydown', function(e) {
+            var next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+            if (next === undefined) return;
+            e.preventDefault();
+            var target = tabs[(next + tabs.length) % tabs.length];
+            selectTab(target);
+            target.focus();
           });
         });
 
         // Delete listing
         $$('[data-delete]').forEach(function(btn) {
           btn.addEventListener('click', async function() {
-            if (!confirm('Delete this listing?')) return;
+            if (!(await confirmDialog('Delete “' + btn.dataset.title + '”? This cannot be undone.', 'Delete listing'))) return;
             try { await API.deleteListing(btn.dataset.delete); showToast('Listing deleted'); profilePage(); }
             catch (err) { showToast(err.message, 'error'); }
           });
@@ -1506,23 +1578,35 @@ function aboutPage() {
   );
 }
 
+function notFoundPage() {
+  render(
+    '<div class="page">' + navbar('') +
+      '<section class="about-page"><div class="container">' +
+        '<h1>Page not found</h1>' +
+        '<p class="lead" style="margin-bottom:1.5rem">There is nothing at this address.</p>' +
+        '<p style="text-align:center"><a href="/#/browse" class="btn btn-pink">Browse listings</a></p>' +
+      '</div></section>' +
+    '</div>'
+  );
+}
+
 // =====================
 //       INIT
 // =====================
 var router = new Router();
 router
   .on('/', landingPage)
-  .on('/login', loginPage)
-  .on('/signup', signupPage)
-  .on('/browse', browsePage)
-  .on('/search', searchPage)
-  .on('/listing/:id', listingDetailPage)
-  .on('/sell', sellPage)
-  .on('/edit/:id', editPage)
-  .on('/messages', messagesPage)
-  .on('/messages/:id', threadPage)
-  .on('/profile', profilePage)
-  .on('/about', aboutPage);
+  .on('/login', loginPage, 'Log in')
+  .on('/signup', signupPage, 'Sign up')
+  .on('/browse', browsePage, 'Browse')
+  .on('/search', searchPage, 'Search')
+  .on('/listing/:id', listingDetailPage, 'Listing')
+  .on('/sell', sellPage, 'Sell')
+  .on('/edit/:id', editPage, 'Edit listing')
+  .on('/messages', messagesPage, 'Messages')
+  .on('/messages/:id', threadPage, 'Conversation')
+  .on('/profile', profilePage, 'Account')
+  .on('/about', aboutPage, 'About');
 
 (async function init() {
   try { state.user = await API.me(); } catch (e) { /* not logged in */ }

@@ -104,3 +104,34 @@ test('deleteOne removes one matching document', async () => {
   assert.equal(await col.countDocuments({ title: 'Lamp' }), 1);
   assert.deepEqual(await col.deleteOne({ title: 'Desk' }), { deletedCount: 0 });
 });
+
+const point = (lat, lng) => ({ type: 'Point', coordinates: [lng, lat] });
+
+test('$geoNear lists the matching points nearest first, with their distance in meters', async () => {
+  const col = await listings([
+    { title: 'Far', location: point(0, 1) },
+    { title: 'Here', location: point(0, 0) },
+    { title: 'Hidden', location: point(0, 0.5), sandbox: 'x' },
+    { title: 'Nowhere' },
+  ]);
+  const stage = { near: point(0, 0), key: 'location', distanceField: 'distance', spherical: true, query: { sandbox: null } };
+
+  const found = await col.aggregate([{ $geoNear: stage }]).toArray();
+  assert.deepEqual(found.map(d => d.title), ['Here', 'Far']);
+  assert.equal(found[0].distance, 0);
+  // One degree along the equator, on MongoDB's 6378.1 km sphere.
+  assert.ok(Math.abs(found[1].distance - 111318.8) < 1);
+  // The stored documents are not changed.
+  assert.equal((await col.findOne({ title: 'Far' })).distance, undefined);
+
+  const within = await col.aggregate([{ $geoNear: { ...stage, maxDistance: 1000 } }]).toArray();
+  assert.deepEqual(within.map(d => d.title), ['Here']);
+  const first = await col.aggregate([{ $geoNear: stage }, { $limit: 1 }]).toArray();
+  assert.deepEqual(first.map(d => d.title), ['Here']);
+});
+
+test('aggregate refuses a stage the store does not have', async () => {
+  const col = await listings([{ title: 'Lamp' }]);
+
+  assert.throws(() => col.aggregate([{ $group: { _id: null } }]), /no \$group stage/);
+});

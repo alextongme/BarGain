@@ -1,21 +1,23 @@
 const express = require('express');
 const morgan = require('morgan');
 const path = require('path');
-const bodyParser = require('body-parser');
 const session = require('express-session');
-const cookieParser = require('cookie-parser');
 const apiRouter = require('./routes/api');
 const { getDB } = require('./lib/dbConnect');
 const { UPLOADS_DIR } = require('./lib/sandbox');
+const { securityHeaders } = require('./lib/securityHeaders');
 
 const app = express();
 
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
 
 app.use(morgan('dev'));
-app.use(bodyParser.json());
-app.use(bodyParser.urlencoded({ extended: true }));
-app.use(cookieParser());
+app.use(securityHeaders);
+// Express's own parsers (body-parser underneath). express-session reads its
+// cookie itself, so nothing here needs cookie-parser.
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
 app.use(session({
   resave: false,
@@ -47,9 +49,10 @@ app.get('/uploads/:file', async (req, res) => {
   }
 });
 
-// SPA fallback
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+// Every page is / with its route in the hash, so any other path is missing:
+// a 404, with the app's own not-found page.
+app.use((req, res) => {
+  res.status(404).sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
 // Listen only when run directly (node server.js); tests import the app instead.

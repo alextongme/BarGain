@@ -7,8 +7,10 @@ const path = require('path');
 const fs = require('fs');
 const { getDB } = require('../lib/dbConnect');
 const { ensureDemoData } = require('../lib/seed');
-const { UPLOADS_DIR, visibleListings, expireSandboxes, cloneSeedUser } = require('../lib/sandbox');
+const { UPLOADS_DIR, visibleListings, removeListingPhotos, expireSandboxes, cloneSeedUser } = require('../lib/sandbox');
 const messages = require('../lib/messages');
+const { toPoint, withLocation } = require('../lib/geo');
+const { rateLimit } = require('../lib/rateLimit');
 
 const SALT_ROUNDS = 10;
 
@@ -23,20 +25,51 @@ const storage = multer.diskStorage({
   },
 });
 const MAX_IMAGES = 5;
+const IMAGE_EXTENSIONS = /^\.(jpe?g|png|gif|webp)$/;
+const IMAGE_TYPES = /^image\/(jpeg|png|gif|webp)$/;
+const NOT_AN_IMAGE = 'Only image files are allowed';
 const upload = multer({
   storage,
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    const allowed = /jpeg|jpg|png|gif|webp/;
-    if (allowed.test(path.extname(file.originalname).toLowerCase()) && allowed.test(file.mimetype)) {
+    if (IMAGE_EXTENSIONS.test(path.extname(file.originalname).toLowerCase()) && IMAGE_TYPES.test(file.mimetype)) {
       cb(null, true);
     } else {
-      const err = new Error('Only image files are allowed');
+      const err = new Error(NOT_AN_IMAGE);
       err.rejectedUpload = true;
       cb(err);
     }
   },
 });
+
+// The name and type above are whatever the browser sent, so the file's first
+// bytes have to be a JPEG, PNG, GIF or WebP too.
+function looksLikeImage(bytes) {
+  const startsWith = (signature, at = 0) => signature.every((byte, i) => bytes[at + i] === byte);
+  const text = (from, to) => bytes.subarray(from, to).toString('latin1');
+  return startsWith([0xff, 0xd8, 0xff])
+    || startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    || text(0, 6) === 'GIF87a' || text(0, 6) === 'GIF89a'
+    || (text(0, 4) === 'RIFF' && text(8, 12) === 'WEBP');
+}
+
+async function isImageFile(filePath) {
+  const handle = await fs.promises.open(filePath, 'r');
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(12), 0, 12, 0);
+    return looksLikeImage(buffer.subarray(0, bytesRead));
+  } finally {
+    await handle.close();
+  }
+}
+
+// A file that cannot be read counts as not an image.
+async function allImages(files) {
+  for (const file of files || []) {
+    if (!(await isImageFile(file.path).catch(() => false))) return false;
+  }
+  return true;
+}
 
 const UPLOAD_ERRORS = {
   LIMIT_FILE_SIZE: 'Each photo must be 5 MB or smaller',
@@ -44,11 +77,15 @@ const UPLOAD_ERRORS = {
   LIMIT_UNEXPECTED_FILE: 'Up to 5 photos per listing, sent as "images"',
 };
 
-// Run the upload, and answer 400 when a file is turned away (wrong type, too
-// big, too many) instead of letting it fall through as a 500.
+// Run the upload, and answer 400 when a file is turned away (wrong type, not
+// an image inside, too big, too many) instead of letting it fall through as a 500.
 function uploadImages(req, res, next) {
-  upload.array('images', MAX_IMAGES)(req, res, (err) => {
-    if (!err) return next();
+  upload.array('images', MAX_IMAGES)(req, res, async (err) => {
+    if (!err) {
+      if (await allImages(req.files)) return next();
+      await removeUploads(req.files);
+      return res.status(400).json({ error: NOT_AN_IMAGE });
+    }
     if (err.rejectedUpload) return res.status(400).json({ error: err.message });
     if (err instanceof multer.MulterError) {
       return res.status(400).json({ error: UPLOAD_ERRORS[err.code] || 'Upload rejected' });
@@ -143,6 +180,48 @@ function readListingFields(body) {
   return { fields };
 }
 
+// --- Nearby ---
+// ?near=lat,lng lists the nearest listings first, each with its distance in
+// meters, and leaves out any listing without a location. ?within (meters)
+// and ?limit narrow it.
+const NEAR_LIMIT = 20;
+const NEAR_LIMIT_MAX = 100;
+
+// Returns { error }, or { near } (undefined when ?near was not sent).
+function readNear(query) {
+  if (query.near === undefined) return {};
+  const parts = typeof query.near === 'string' ? query.near.split(',') : [];
+  const [latitude, longitude] = parts.map(toNumber);
+  if (parts.length !== 2 || !(latitude >= -90 && latitude <= 90) || !(longitude >= -180 && longitude <= 180)) {
+    return { error: 'near must be latitude,longitude' };
+  }
+  const near = { point: toPoint(latitude, longitude), limit: NEAR_LIMIT };
+  if (query.within !== undefined) {
+    const within = toNumber(query.within);
+    if (!Number.isFinite(within) || within <= 0) return { error: 'within must be a distance in meters, above 0' };
+    near.within = within;
+  }
+  if (query.limit !== undefined) {
+    const limit = toNumber(query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > NEAR_LIMIT_MAX) {
+      return { error: `limit must be a whole number from 1 to ${NEAR_LIMIT_MAX}` };
+    }
+    near.limit = limit;
+  }
+  return { near };
+}
+
+// The listings a filter lets through: all of them, or with ?near the nearest
+// first, found by MongoDB's 2dsphere index (lib/dbConnect.js creates it).
+async function findListings(db, filter, near) {
+  const listings = db.collection('listings');
+  if (!near) return listings.find(filter).toArray();
+  const geoNear = { near: near.point, key: 'location', distanceField: 'distance', spherical: true, query: filter };
+  if (near.within) geoNear.maxDistance = near.within;
+  const found = await listings.aggregate([{ $geoNear: geoNear }, { $limit: near.limit }]).toArray();
+  return found.map(l => ({ ...l, distance: Math.round(l.distance) }));
+}
+
 // --- Auth Middleware ---
 async function authenticate(req, res, next) {
   if (!req.session.userId) {
@@ -160,8 +239,10 @@ async function authenticate(req, res, next) {
   }
 }
 
-// Start a session for a sandboxed user and return them without the hash.
-function signIn(req, user) {
+// Start a session for a sandboxed user and return them without the hash. The
+// session gets a new id first, so an id planted before sign-in is worthless.
+async function signIn(req, user) {
+  await new Promise((resolve, reject) => req.session.regenerate(err => (err ? reject(err) : resolve())));
   req.session.userId = String(user._id);
   req.session.sandbox = user.sandbox;
   req.session.clonedFrom = user.clonedFrom;
@@ -170,8 +251,29 @@ function signIn(req, user) {
 }
 
 // =====================
+//   HEALTH
+// =====================
+
+// Answers as soon as the server is up, with no database call: Render's health
+// check uses it, and alextong.me's /work card calls it to wake the server
+// before a visitor clicks through.
+router.get('/health', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true });
+});
+
+// =====================
 //   AUTH
 // =====================
+
+// Signing in, signing up and the demo button share one limit per address.
+// Each demo click copies the demo account (about 14 rows) and every one of
+// them hashes a password, so a script hammering them is held back.
+const authLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: 'Too many sign-in attempts from your network. Wait a few minutes and try again.',
+});
 
 // A username or password has to be a non-empty string. Anything else (an
 // object, a list) would reach the database query or the hash as it is.
@@ -179,40 +281,66 @@ function isText(value) {
   return typeof value === 'string' && value !== '';
 }
 
+// Account field lengths. bcrypt reads only a password's first 72 bytes, so
+// a longer one would match on its start alone.
+const USERNAME_MIN = 3;
+const USERNAME_MAX = 30;
+const PASSWORD_MIN = 8;
+const PASSWORD_MAX_BYTES = 72;
+const MAX_FULLNAME = 100;
+const MAX_EMAIL = 254;
+const MAX_TEL = 30;
+
+// The first thing wrong with a signup, or null.
+function signupError({ fullname, username, email, tel, password }) {
+  if (!isText(username) || !isText(password)) return 'Username and password required';
+  for (const value of [fullname, email, tel]) {
+    if (value !== undefined && typeof value !== 'string') return 'Name, email and phone must be text';
+  }
+  if (username.length < USERNAME_MIN || username.length > USERNAME_MAX) {
+    return `Username must be ${USERNAME_MIN} to ${USERNAME_MAX} characters`;
+  }
+  if (password.length < PASSWORD_MIN || Buffer.byteLength(password) > PASSWORD_MAX_BYTES) {
+    return `Password must be ${PASSWORD_MIN} to ${PASSWORD_MAX_BYTES} characters`;
+  }
+  if ((fullname || '').length > MAX_FULLNAME || (email || '').length > MAX_EMAIL || (tel || '').length > MAX_TEL) {
+    return 'Name, email or phone is too long';
+  }
+  return null;
+}
+
 router.get('/me', authenticate, (req, res) => {
   const { password, ...user } = req.user;
   res.json(user);
 });
 
-router.post('/auth/login', async (req, res) => {
+router.post('/auth/login', authLimit, async (req, res) => {
   try {
     const { username, password } = req.body;
     if (!isText(username) || !isText(password)) {
       return res.status(400).json({ error: 'Username and password required' });
     }
+    // No account has a name or password this long: skip the lookup and the hash.
+    if (username.length > USERNAME_MAX || Buffer.byteLength(password) > PASSWORD_MAX_BYTES) {
+      return res.status(401).json({ error: 'Invalid username or password' });
+    }
     const db = await getDB();
     let user = await db.collection('users').findOne({ username });
-    if (!user || !bcrypt.compareSync(password, user.password)) {
+    if (!user || !(await bcrypt.compare(password, user.password))) {
       return res.status(401).json({ error: 'Invalid username or password' });
     }
     if (!user.sandbox) user = await cloneSeedUser(db, user);
-    res.json(signIn(req, user));
+    res.json(await signIn(req, user));
   } catch (err) {
     res.status(500).json({ error: 'Login failed' });
   }
 });
 
-router.post('/auth/signup', async (req, res) => {
+router.post('/auth/signup', authLimit, async (req, res) => {
   try {
     const { fullname, username, email, tel, password } = req.body;
-    if (!isText(username) || !isText(password)) {
-      return res.status(400).json({ error: 'Username and password required' });
-    }
-    for (const value of [fullname, email, tel]) {
-      if (value !== undefined && typeof value !== 'string') {
-        return res.status(400).json({ error: 'Name, email and phone must be text' });
-      }
-    }
+    const error = signupError(req.body);
+    if (error) return res.status(400).json({ error });
     const db = await getDB();
     await expireSandboxes(db);
     const existing = await db.collection('users').findOne({ username });
@@ -224,7 +352,7 @@ router.post('/auth/signup', async (req, res) => {
       username,
       email,
       tel,
-      password: bcrypt.hashSync(password, SALT_ROUNDS),
+      password: await bcrypt.hash(password, SALT_ROUNDS),
       favoriteListings: [],
       sandbox: crypto.randomUUID(),
       createdAt: new Date(),
@@ -235,11 +363,11 @@ router.post('/auth/signup', async (req, res) => {
   }
 });
 
-router.post('/auth/demo', async (req, res) => {
+router.post('/auth/demo', authLimit, async (req, res) => {
   try {
     const db = await getDB();
     const user = await cloneSeedUser(db, await ensureDemoData(db));
-    res.json(signIn(req, user));
+    res.json(await signIn(req, user));
   } catch (err) {
     console.error('Demo login error:', err.message);
     res.status(500).json({ error: 'Demo login failed: ' + err.message });
@@ -258,8 +386,10 @@ router.post('/auth/logout', (req, res) => {
 
 router.get('/listings', async (req, res) => {
   try {
+    const { near, error } = readNear(req.query);
+    if (error) return res.status(400).json({ error });
     const db = await getDB();
-    const listings = await db.collection('listings').find(visibleListings(req.session)).toArray();
+    const listings = await findListings(db, visibleListings(req.session), near);
     res.json(await messages.withSellerNames(db, listings));
   } catch (err) {
     res.status(500).json({ error: 'Could not fetch listings' });
@@ -273,13 +403,15 @@ router.get('/listings/search', async (req, res) => {
     if (typeof q !== 'string') {
       return res.status(400).json({ error: 'Send one search term' });
     }
+    const { near, error } = readNear(req.query);
+    if (error) return res.status(400).json({ error });
     const filter = visibleListings(req.session);
     if (q) {
       const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       filter.title = { $regex: escaped, $options: 'i' };
     }
     const db = await getDB();
-    const listings = await db.collection('listings').find(filter).toArray();
+    const listings = await findListings(db, filter, near);
     res.json(await messages.withSellerNames(db, listings));
   } catch (err) {
     res.status(500).json({ error: 'Search failed' });
@@ -313,7 +445,7 @@ router.post('/listings', authenticate, uploadImages, async (req, res) => {
     }
     const images = (req.files || []).map(f => '/uploads/' + f.filename);
     const db = await getDB();
-    const result = await db.collection('listings').insertOne({
+    const result = await db.collection('listings').insertOne(withLocation({
       sellerId: String(req.session.userId),
       username: req.user.username,
       title: fields.title,
@@ -329,7 +461,7 @@ router.post('/listings', authenticate, uploadImages, async (req, res) => {
       favoriteUsers: [],
       createdAt: new Date(),
       sandbox: req.user.sandbox,
-    });
+    }));
     res.status(201).json({ _id: result.insertedId });
   } catch (err) {
     await removeUploads(req.files);
@@ -365,14 +497,17 @@ router.put('/listings/:id', authenticate, async (req, res) => {
 router.delete('/listings/:id', authenticate, async (req, res) => {
   try {
     const db = await getDB();
-    const result = await db.collection('listings').deleteOne({
+    const listing = await db.collection('listings').findOne({
       _id: new ObjectId(req.params.id),
       sellerId: String(req.session.userId),
       sandbox: req.user.sandbox,
     });
-    if (result.deletedCount === 0) {
+    if (!listing) {
       return res.status(404).json({ error: 'Listing not found or not yours' });
     }
+    await db.collection('listings').deleteOne({ _id: listing._id });
+    // Its photos go with it: sandbox expiry only finds the photos of listings that still exist.
+    await removeListingPhotos(listing);
     res.status(204).end();
   } catch (err) {
     res.status(400).json({ error: 'Invalid listing ID' });

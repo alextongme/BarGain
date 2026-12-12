@@ -1,8 +1,6 @@
 // HTTP tests for messaging, agreed prices and the (pretend) ways to pay, run
-// against the in-memory store like api.test.js.
-delete process.env.MONGODB_URI;
-process.env.NODE_ENV = 'test';
-
+// against the in-memory store or a real MongoDB, like api.test.js.
+const { openStore, closeStore } = require('./testStore');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const app = require('../server');
@@ -11,20 +9,27 @@ let server;
 let base;
 
 before(async () => {
+  await openStore();
   server = app.listen(0);
   await new Promise(resolve => server.once('listening', resolve));
   base = `http://127.0.0.1:${server.address().port}`;
 });
 
-after(() => {
+after(async () => {
   server.close();
   server.closeAllConnections();
+  await closeStore();
 });
 
+// Each client is a visitor at its own address, so the sign-in rate limit
+// counts them apart (see api.test.js).
+let clientCount = 0;
 function client() {
   let cookie = '';
+  const n = ++clientCount;
+  const address = `10.1.${Math.floor(n / 256)}.${n % 256}`;
   return async function request(method, path, body) {
-    const headers = {};
+    const headers = { 'x-forwarded-for': address };
     if (cookie) headers.cookie = cookie;
     if (body !== undefined) headers['content-type'] = 'application/json';
     const res = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -47,8 +52,8 @@ let userCount = 0;
 async function signedInUser() {
   const username = `buyer${++userCount}`;
   const request = client();
-  await request('POST', '/api/auth/signup', { username, password: 'pw', fullname: 'Test Buyer' });
-  assert.equal((await request('POST', '/api/auth/login', { username, password: 'pw' })).status, 200);
+  await request('POST', '/api/auth/signup', { username, password: 'correct horse', fullname: 'Test Buyer' });
+  assert.equal((await request('POST', '/api/auth/login', { username, password: 'correct horse' })).status, 200);
   return request;
 }
 
