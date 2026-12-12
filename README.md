@@ -6,7 +6,7 @@
 
 **Live demo: https://bargain.onrender.com/**
 
-![BarGain's browse page: listing cards with photos and prices on the left, and on the right a map of New York with each listing's price on it](./docs/browse.jpg)
+![BarGain's browse page, signed in to the demo account: listing cards with photos and prices on the left, and on the right a map of New York with each listing's price on it](./docs/browse.jpg)
 
 Click **or try a demo account** to sign in as the demo user, browse the map and post or edit listings. It runs on Render's free plan, so the first load after a quiet spell takes about half a minute while the server wakes up. The listings are sample data: seven made-up sellers around New York. Each has a gallery of real for-sale photos from [Flickr](https://www.flickr.com), shared under Creative Commons licenses and resized; every photo is credited under it on the listing page.
 
@@ -18,7 +18,7 @@ Click **or try a demo account** to sign in as the demo user, browse the map and 
 - **Favorites.** Save listings to come back to. Each listing shows how many people are watching it.
 - **Messages and offers.** Message a seller from any listing; a Messages page lists your conversations, with an unread count in the navbar. Inside a conversation either side can propose a price, and the other accepts or declines it. An accepted price is locked into the thread, and the buyer then picks a way to pay (Venmo, PayPal, Cash App, Apple Pay, card or cash at pickup). That step is for show: no money moves. The other people here are sample accounts, so they answer once by themselves, and the thread says so.
 
-![BarGain's home page: "Buy & Sell Around You" beside a map with listing cards and price pins](./docs/home.jpg)
+![BarGain's home page: "Buy & sell around you" over faint New York street footage, beside a map with listing cards and price pins](./docs/home.jpg)
 
 ## How it works
 
