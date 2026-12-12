@@ -501,6 +501,7 @@ function landingPage() {
               '<p>Negotiate and close deals with people in your area. No fees, no middleman.</p>' +
             '</div>' +
           '</div>' +
+          '<p style="text-align:center;margin-top:2.5rem"><a href="#/browse" class="btn btn-outline btn-lg">Browse listings</a></p>' +
         '</div>' +
       '</section>' +
     '</div>',
@@ -1175,6 +1176,7 @@ var profilePage = requireAuth(function() {
                       '<p class="price">' + escapeHtml(formatPrice(l.price)) + '</p>' +
                       '<p>' + escapeHtml(CATEGORIES[l.category] || l.category) + ' &middot; ' + (l.favoriteUsers ? l.favoriteUsers.length : 0) + ' watching</p>' +
                     '</div><div class="profile-listing-actions">' +
+                      '<a href="#/listing/' + l._id + '" class="btn btn-outline btn-sm">View</a>' +
                       '<a href="#/edit/' + l._id + '" class="btn btn-outline btn-sm">Edit</a>' +
                       '<button type="button" class="btn btn-danger" data-delete="' + l._id + '" data-title="' + escapeHtml(l.title) + '">Delete</button>' +
                     '</div></div>';
@@ -1573,6 +1575,7 @@ function aboutPage() {
             '<p>Connect directly with buyers and sellers. No middleman, no fees &mdash; just great deals in your community.</p>' +
           '</div>' +
         '</div>' +
+        '<p style="text-align:center;margin-top:2.5rem"><a href="#/browse" class="btn btn-pink">Browse listings</a></p>' +
       '</div></section>' +
     '</div>'
   );
